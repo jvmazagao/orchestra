@@ -1,0 +1,26 @@
+# hooks.yaml — neutral hook list (Phase 1: schema validation only).
+#
+# The file is a bare YAML list. Each entry has exactly these fields:
+#
+#   on        required; one of: after_edit, before_shell, before_finish,
+#             session_start.
+#   run       required; either one of the kit's Make target commands —
+#             exactly "make fmt", "make lint", "make test", or "make
+#             changed" — or a relative path to an existing script inside
+#             the kit (absolute paths and any ".." segment are rejected).
+#             Arbitrary shell strings are not accepted.
+#   blocking  required boolean. true = a failure blocks the triggering
+#             action; false = best effort.
+#
+# CONTRACT: this kit's user contract is that all agents and hooks only call
+# Make targets (see Makefile). Scripts referenced by hook entries added in
+# later phases must themselves call those targets.
+#
+# LIMITS:
+# - No hook scripts ship with Phase 1 and hooks are NEVER executed; entries
+#   are validated but inert. Execution semantics (including blocking) are
+#   deferred until after the generator lands.
+# - An empty hook list is written as [] (below); a null document is invalid.
+#   The file itself is optional.
+
+[]

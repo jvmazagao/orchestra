@@ -1,0 +1,289 @@
+# Runbook de branch, commit e pull request (skill `commit-pr`)
+
+Runbook operatório, em português, do fluxo **por tarefa** de branch,
+commit e pull request da
+skill `commit-pr` ([`skills/commit-pr/SKILL.md`](../skills/commit-pr/SKILL.md)),
+concedida apenas ao maestro. Ele fixa o gatilho exato, os passos
+estreitos, os sinais de parada, o dono da validação e o que pode — e o
+que não pode — ser prometido sobre prompts de permissão nos dois hosts
+com instalador (OpenCode e Claude Code). Documentação apenas: nada aqui
+é executado por agente algum, e nada aqui edita configuração de host —
+a configuração manual futura descrita abaixo é sua, feita por você.
+
+## O que esta skill é — e o que não é
+
+- **Por tarefa, sob pedido explícito — nunca brief.**
+  `context-task` continua sendo a única brief inicial; `commit-pr`
+  nunca monta brief, nunca é passo padrão de finalização e nunca
+  roda por inferência ou especulação. Sob pedido explícito seu, ela
+  percorre a tarefa: o branch pode nascer no início, a partir da
+  base acordada; o commit segue a revisão; push e pull request
+  seguem a conclusão.
+- **Fluxo de execução, não rascunho.** Diferente das oito skills de
+  product-management — cujos produtos são rascunhos que nunca mutam nem
+  enviam mensagens a sistemas externos —, `commit-pr` roteia um fluxo
+  de execução (revisão, stage, commit, push, PR) sob as regras
+  efetivas da execução.
+- **Nada concede.** A skill e qualquer instrução
+  global não ampliam permissão alguma: toda aprovação de execução vem
+  das regras
+  efetivas do projeto, da sessão e do operador. O instalador mantém o
+  shell como `ask` (ver
+  [docs/opencode-global-install.md](opencode-global-install.md) e
+  [docs/claude-code-global-install.md](claude-code-global-install.md));
+  este runbook não propõe mudar isso.
+
+## Gatilho — pedido explícito, e só ele
+
+O fluxo começa somente quando o usuário pede, explicitamente, um
+branch, um commit, um push ou um pull request para uma tarefa — ou
+frase equivalente nomeando o fluxo. Nunca por inferência, nunca
+porque a tarefa simplesmente terminou, nunca especulativamente.
+Aprovado o pedido, cada passo corre no momento que lhe é próprio: o
+branch pode nascer no início da tarefa, a partir da base acordada
+com o usuário; o commit segue a revisão; push e pull request
+seguem a conclusão.
+
+- **Autorização por tarefa:** o pedido cobre exatamente a tarefa que
+  ele nomeia — a base acordada dela, os arquivos dela, o branch
+  dela, o commit dela, o push dela, o PR dela. Uma tarefa seguinte
+  precisa do seu próprio pedido; nada carrega para outra sessão nem
+  para chamadas de subagentes. Um pedido de abrir PR inclui o push
+  do branch da tarefa que ele pressupõe — não se pede escopo
+  separado e redundante para esse push; um pedido apenas de commit
+  não autoriza push nem PR.
+
+## Passos estreitos
+
+Cada passo é uma chamada de shell separada, proposta exatamente como
+será executada, e sujeita às regras efetivas de permissão do host
+(abaixo). Em caso de dúvida, pare e reporte — nunca improvise, nunca
+"conserte" em silêncio.
+
+1. **Revisar antes de tudo.** Inspecione o diff real contra a
+   ownership confirmada da tarefa e os critérios de aceite — por
+   exemplo `git status --short`, `git diff` (e `git log --oneline -5`
+   quando útil). Não avance diante de diff inesperado, estado
+   ambíguo do repositório ou instruções conflitantes.
+2. **Branch (quando o pedido o nomeia — pode ser no início da
+   tarefa).** Confirme primeiro, por leitura, a base acordada com o
+   usuário e o estado dela; crie então o branch a partir dessa
+   base, com nome descritivo e ligado à tarefa. A chamada é
+   proposta exatamente como será executada e corre sob as regras
+   efetivas do host — nada de aprovação presumida, nada de prompt
+   contornado.
+3. **Stage deliberado.** Adicione apenas os arquivos que a ownership
+   confirmada da tarefa nomeia — nunca `dist/`, `.env`, segredos ou
+   arquivos fora da tarefa. Depois de stage, inspecione por leitura
+   o conjunto exato (`git diff --cached`) antes de qualquer commit;
+   um conjunto que não bate com a tarefa é sinal de parada, não
+   algo para ajustar por conta própria.
+4. **Commit honesto.** A mensagem diz o que mudou e para qual tarefa;
+   nunca afirma verificação que não rodou. Quando os checks são
+   reservados a você — como neste repositório —, a mensagem não
+   sugere que validação alguma correu ou passou antes do commit. A
+   validação é do usuário (abaixo) — o commit não a substitui.
+5. **Push — incluído no pedido de PR; fora do pedido só de commit.**
+   Um pedido de abrir PR carrega o push do branch da tarefa — não
+   se pede escopo separado e redundante para ele. Um pedido apenas
+   de commit não autoriza push. Como toda chamada, o push corre
+   sob a permissão efetiva do host.
+6. **Pull request — só quando pedido.** Somente quando o pedido
+   nomeia o PR, pelo mecanismo de PR do host (por exemplo
+   `gh pr create`, quando disponível no seu ambiente), com a
+   permissão efetiva permitindo a chamada. Antes, confirme por
+   leitura o remote e o branch alvo, conforme necessário. Com
+   resultados de checks desconhecidos, a descrição do PR declara
+   explicitamente que não foram verificados.
+
+Ao final, reporte de volta ao usuário: nome do branch, commit(s), a
+referência do pull request — e o estado honesto dos checks: com
+resultados desconhecidos, reporte o PR como **não verificado**;
+nunca afirme sucesso.
+
+## Comandos elegíveis — escopo conceitual, não configuração
+
+O fluxo nunca precisa de mais do que isto, cada passo uma chamada
+separada: `git status`, `git diff`, `git log` (leituras); criação
+do branch da tarefa a partir da base acordada; `git add` dos
+caminhos da ownership confirmada; `git commit`; `git push` do
+branch da tarefa para o remote acordado; e, quando pedido,
+`gh pr create`. Nada além disso é elegível — nenhum glob
+`git*`/`gh*`, nenhuma configuração copy-paste; qualquer allowlist
+manual futura é sua, exata e inspecionada, e nunca amplia este
+escopo.
+
+- **Composição de shell e flags perigosas:** nenhuma chamada
+  composta (`&&`, `;`, pipe), nenhuma forma não-canônica (`git -C`,
+  `git -c`) e nenhuma flag destrutiva (`--force`,
+  `--force-with-lease`, `reset --hard`, `clean`) — composições e
+  formas não-canônicas escapam de padrões exatos e ampliam o que
+  roda.
+- **Hooks que validam:** um hook (pre-commit, pre-push) pode rodar
+  validação automática que nenhum agente tem permissão de rodar —
+  pare e reporte diante de validação automática não permitida;
+  nunca contorne nem desative o hook (`--no-verify` é proibido).
+
+## Sinais de parada
+
+Pare e reporte — nunca "resolva" sozinho — quando:
+
+- o diff não bate com a ownership confirmada ou com os critérios de
+  aceite da tarefa;
+- o estado do repositório estiver ambíguo (branch errado, mudanças de
+  terceiros no working tree, merge/rebase pendente no caminho);
+- instruções efetivas conflitarem entre si;
+- o conjunto staged não corresponder exatamente à tarefa;
+- o remote ou o branch alvo do pull request não puderem ser
+  determinados com segurança;
+- a permissão efetiva de uma chamada não puder ser determinada, ou um
+  prompt do runtime não puder ser atendido.
+
+**Nunca, em nenhuma circunstância:** force push (com ou sem
+`--force-with-lease`), deletar branch, merge ou auto-merge, rebase
+de histórico compartilhado, operações destrutivas ou de reescrita
+de histórico, passos de release, manipulação de segredos — e nunca
+executar testes, lint, format ou qualquer validação.
+
+## Nenhum agente roda validação — os comandos são seus
+
+Nenhum agente — maestro incluso — executa Bazel, Gazelle, format,
+lint, testes ou qualquer wrapper/Make target que os invoque. O fluxo
+commit-pr apenas **propõe os comandos exatos** e interpreta os
+resultados que você fornecer. Neste repositório, os comandos
+pós-fluxo são seus, por exemplo:
+
+```sh
+make changed                       # fmt-check + vet + test (alvo padrão)
+go run ./cmd/agentsync validate    # valida o kit no diretório atual
+```
+
+Rode-os você mesmo; nenhum agente os executa, e nenhum commit afirma
+verificação que não rodou.
+
+## Permissões: o que é verdade hoje
+
+- **Autorização da operação ≠ aprovação técnica de execução.** Seu
+  pedido explícito é uma autorização única para a operação inteira
+  da tarefa nomeada — base acordada, arquivos, branch, commit,
+  push, PR: o fluxo não re-pergunta conversacionalmente cada passo
+  que essa autorização já cobre. Ela não converte `ask` em `allow`
+  nem aprova chamadas de shell por si mesma: cada chamada corre sob
+  as regras efetivas do projeto/sessão/operador. Onde elas exigem
+  aprovação prévia por chamada — cada chamada, sem carryover —
+  pede-se exatamente assim; onde o runtime aceita a chamada sem
+  prompt novo (um padrão "Allow always" que o host reconheceu, ou
+  um allowlist efetivo que já cobre a chamada exata), não se soma
+  pergunta conversacional redundante. Nenhum prompt levantado pelo
+  runtime é contornado e nenhuma aprovação é presumida.
+- **A skill existir no código-fonte não a concede no host em
+  execução.** Nesta sessão, cada chamada de shell exige aprovação
+  explícita por chamada; nenhum Git/PR automático acontece aqui.
+  Alterar o código-fonte do kit não muda as permissões de um host já
+  instalado.
+- **O instalador mantém o shell como `ask`.** As superfícies compostas
+  pelos instaladores carregam shell ask-gated por padrão — o maestro
+  instalado no OpenCode tem `shell: ask` hoje. Este runbook não muda
+  isso e nenhum passo aqui edita o output do instalador.
+- Chamadas Git/PR "automáticas" exigiriam o host configurado
+  manualmente — e apenas onde a precedência efetiva do host realmente
+  permitir o allowlist. Conflito entre allowlist desejado e regra
+  efetiva mais estrita é reportado ao usuário, nunca contornado, numa
+  improvisação, num bypass ou numa alegação de override.
+- **Allowlist técnica de comandos não existe no kit — e não é
+  proposta aqui.** Não há evidência local de suporte seguro a
+  command matching de chamadas de shell nem de precedência do host
+  sobre o `ask` composto; o instalador segue emitindo `shell: ask`
+  inalterado, e este runbook não prescreve configuração copy-paste
+  nem glob `git*`/`gh*` — apenas os comandos elegíveis abaixo,
+  como escopo conceitual.
+
+## Configuração manual futura do host — OpenCode
+
+Futura, opcional, manual e só sua: nada aqui edita configurações
+globais, nenhum agente as edita por você, e o instalador segue
+compondo `shell: ask` (ver
+[docs/opencode-global-install.md](opencode-global-install.md)).
+
+- **Estado instalado hoje:** o maestro composto pelo instalador
+  carrega `shell: ask` — cada chamada passa pelo gate de permissão
+  do runtime; um prompt sobe onde nenhuma aprovação persistida
+  reconhecida pelo host cobre a chamada, e nenhuma aprovação é
+  presumida.
+- **O que a documentação oficial localiza**
+  (https://opencode.ai/docs/permissions): responder a um prompt com
+  "Allow always" salva um padrão **proposto pela ferramenta**, com
+  **escopo de projeto**, e isso não sobrescreve regras `deny`.
+- **O que a documentação NÃO localiza:** a precedência entre um
+  padrão `allow` salvo e a entrada `ask` do agente. Nada é afirmado
+  aqui — nem que o allow salvo sobrescreve o ask, nem que o ask
+  bloqueia o allow. Nenhum comportamento é prometido antes de
+  observação.
+- **A ordem de um allowlist global contra as regras do agente segue
+  uma preocupação em aberto:** não afirme que um `allow` de
+  configuração global sobrescreve o `ask` do shell do agente.
+- **Teste seguro proposto — você executa; o fluxo não testa por conta
+  própria:** no projeto em questão, peça ao maestro duas leituras
+  read-only `git status --short`. Na primeira, observe o prompt e —
+  se você escolher "Allow always" — inspecione o padrão salvo e onde
+  ele foi salvo (escopo de projeto), conferindo que ele é estrito
+  antes de aceitá-lo. Na segunda, observe o comportamento com o padrão
+  salvo presente. Registre o observado.
+- **Sem probe de push/PR:** o teste acima é read-only; nada de
+  `git push` nem `gh pr create` durante o teste.
+- **Escolhas manuais só entram nesta documentação com evidência
+  observada.** Nenhum exemplo copy-paste sem guarda, nenhuma permissão
+  "allow anything", nenhuma alegação não observada.
+
+## Configuração manual futura do host — Claude Code
+
+Futura, opcional, manual e só sua: o instalador nunca lê nem escreve
+`~/.claude/settings.json` (ver
+[docs/claude-code-global-install.md](claude-code-global-install.md)),
+e nada aqui instrui um agente a editá-la por você.
+
+- **O que a documentação oficial localiza**
+  (https://code.claude.com/docs/en/permissions e
+  https://code.claude.com/docs/en/settings): regras de permissão
+  `allow`/`ask`/`deny` com padrões `Bash(...)`; precedência dentro
+  das regras `deny` > `ask` > `allow`; regras mescladas entre
+  arquivos de settings; **qualquer regra `ask` que bata continua
+  pedindo aprovação**; padrões como `Bash(git commit *)` ampliam o
+  coberto; comandos compostos exigem todos os subcomandos
+  permitidos; formas não-canônicas (`git -C ...`, `git -c ...`)
+  ficam fora do padrão.
+- **Ilustração, não receita** — confira a sintaxe na documentação
+  oficial antes de salvar qualquer coisa. Um exemplo estrito seria uma
+  forma exata e read-only, como `Bash(git status --short)`. As
+  leituras do fluxo — `git diff`, `git diff --cached` — seguem o
+  mesmo princípio: forma exata, read-only. Já um
+  padrão largo como `Bash(git commit *)` cobre mais do que talvez você
+  queira; formas `git -C`/`git -c` escapam dele; comandos compostos
+  precisam de cada subcomando permitido; e uma regra `ask` em
+  qualquer arquivo mesclado continua gerando prompt.
+- **Nunca:** `Bash` sem padrão (allow-all de shell),
+  `bypassPermissions`, ou qualquer política de bypass. Existe um
+  modo "dontAsk" — mas este runbook nunca o recomenda: nele, uma
+  chamada que geraria um `ask` pendente é negada em vez de
+  perguntada, e o fluxo falha em silêncio em vez de receber sua
+  aprovação.
+- **Nenhuma promessa de ausência de prompt** antes de você inspecionar
+  as settings efetivas da sessão (`deny` > `ask` > `allow`, mescladas
+  entre arquivos: uma `ask` em qualquer nível continua pedindo).
+
+## O que este runbook não promete
+
+Este runbook **não promete ausência de prompts** em nenhum host:
+
+- no OpenCode, a precedência entre um allow salvo e o `ask` do agente
+  não foi localizada na documentação oficial — nada é afirmado;
+- no Claude Code, qualquer regra `ask` que bata continua pedindo
+  aprovação, e as settings efetivas precisam ser inspecionadas antes
+  de qualquer afirmação.
+
+O que ele promete é só isto: o fluxo só começa com pedido explícito
+seu; os passos são estreitos e auditáveis; os sinais de parada são
+respeitados; nenhum agente roda validação — os comandos são seus; e
+nenhum prompt levantado pelo runtime é contornado. Se um prompt que
+você gostaria de evitar permanece, isso é uma lacuna a reportar — não
+um bypass a improvisar.

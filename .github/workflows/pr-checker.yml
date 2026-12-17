@@ -1,0 +1,93 @@
+# pr-checker.yml — the repository's pull-request validation workflow,
+# and the one user-approved place where validation runs without a
+# person at the keyboard. It exists so an open PR reports the status
+# of its true merge result before review. It grants agents nothing:
+# per CLAUDE.md's "Operator boundary" (hard rule), agents in every
+# session still never run validation, and never run this workflow, a
+# Make target, or any script as a proxy for it. This file is CI, not
+# an agent permission.
+#
+# Trigger: ONLY the "pull_request" event — opened, synchronize
+# (every new push), reopened, and ready_for_review (a draft promoted
+# to ready). Never pull_request_target: that trigger runs workflow
+# code from the base branch against the PR and exists for workflows
+# that need base-repo code or secrets; this one needs neither, and
+# the plain pull_request trigger keeps untrusted PR code away from
+# any privileged context.
+#
+# What is validated: GitHub's PR merge ref,
+# refs/pull/<number>/merge — the test merge commit GitHub maintains
+# for the PR against its base branch — pinned explicitly, never the
+# PR head alone. If that ref cannot be checked out, the job fails
+# right there: no silent fallback to head code, and nothing else is
+# ever labeled as the merge result.
+#
+# Least privilege: the job's GITHUB_TOKEN carries contents:read only
+# — no write scope, and no secret is passed to any step.
+# persist-credentials: false keeps the token out of git's credential
+# store; the validation below needs only plain read-only git.
+#
+# Expression discipline: no ${{ }} expression ever reaches a run:
+# shell string — both run: commands are fixed literals. The only
+# expressions are the checkout ref and the concurrency group, both
+# action inputs rather than shell text, both built from
+# github.event.number, a GitHub-assigned integer no PR author
+# controls.
+#
+# What it runs — exactly two commands, the whole user-approved CI
+# exception to CLAUDE.md's operator boundary, each as its own named
+# step:
+#   1. make changed — fmt-check + vet + test, the Makefile's full
+#      verification pass (no Bazel, no npm; the opt-in ast-check
+#      target is deliberately not part of `changed`).
+#   2. go run ./cmd/agentsync validate — kit schema validation from
+#      the checked-out merge result, whose workspace root is the kit
+#      root (a regular agentsync.yaml at the repository root).
+# Nothing else: no gh, no push, no merge, no release, no scripts
+# beyond the user-approved Make target, no artifact upload, and no
+# continue-on-error anywhere — a failing command fails the run.
+
+name: pr-checker
+
+on:
+  pull_request:
+    # The four meaningful PR moments; never pull_request_target —
+    # see the header above.
+    types: [opened, synchronize, reopened, ready_for_review]
+
+jobs:
+  validate:
+    name: Validate the PR merge result (make changed + orchestra validate)
+    runs-on: ubuntu-latest
+    # Least privilege, scoped to this job only: read-only contents
+    # access — this workflow writes nothing and uses no secret.
+    permissions:
+      contents: read
+    # One run per PR: a new push supersedes the in-flight run, which
+    # is cancelled instead of piling up, so an active PR shows one
+    # current result.
+    concurrency:
+      group: pr-checker-${{ github.event.number }}
+      cancel-in-progress: true
+    steps:
+      - name: Check out the PR merge ref
+        # GitHub's test merge of the PR into its base branch — the
+        # result a maintainer would actually merge — pinned
+        # explicitly. If the merge ref is unavailable, this checkout
+        # fails and the run fails: never a silent fallback to the PR
+        # head presented as the merge result.
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.number }}/merge
+          persist-credentials: false
+
+      - name: Set up Go (version pinned by go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: make changed
+        run: make changed
+
+      - name: go run ./cmd/agentsync validate
+        run: go run ./cmd/agentsync validate

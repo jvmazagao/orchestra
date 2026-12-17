@@ -1,0 +1,9 @@
+{
+  "name": "agent-kit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pinned local dev tooling for agent-kit. Installed via `npm ci` (see Make target ast-check).",
+  "devDependencies": {
+    "@ast-grep/cli": "0.51.3"
+  }
+}

@@ -1,0 +1,18 @@
+# Local node tooling installed via `npm ci` (see Makefile target ast-check).
+node_modules/
+
+# Local context-task briefs.
+.context/
+
+# Generated Python bytecode.
+__pycache__/
+*.py[cod]
+
+# Local browser captures and scratch artifacts.
+.playwright-mcp/
+excalidraw.log
+temp_script.js
+
+# Local packaging output from scripts/package_orchestra.sh (dev builds,
+# release staging, tarballs, and checksums — never committed).
+dist/

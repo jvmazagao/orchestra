@@ -1,0 +1,237 @@
+# orchestra-release.yml — the repository's release automation over
+# scripts/package_orchestra.sh, the only thing in the repository that
+# ever invokes the script or uploads anything; PR CI is pr-checker.yml.
+#
+# Trigger: ONLY the GitHub "release published" event — a person
+# publishing a Release on github.com (Releases → "Draft a new
+# release", optionally creating its version tag right there). Never a
+# pull request — untrusted PR code cannot reach this workflow — never
+# a branch push or a schedule, and never a pushed tag: a bare
+# version-tag push builds nothing, creates nothing, and attaches
+# nothing. Publishing the Release is the one deliberate human act
+# that starts this job, and the published Release's tag must be a
+# version tag (v1.2.3-style: "v" followed by a digit). GitHub's event
+# filter cannot constrain release events by tag name, so the first
+# job step validates the tag against the same charset the packaging
+# script enforces, and anything else fails closed, unbuilt.
+#
+# The Release is the human's INPUT, not this workflow's output: the
+# person publishing it chooses (or creates) its tag, and MUST point
+# that tag at a commit that contains this workflow and the packaging
+# script — typically the tip of the merged default branch — so
+# publish a Release only after the workflow change is merged. A
+# stale tag (a commit from before they existed) fails the run
+# closed, before anything is built, instead of silently building the
+# wrong code.
+#
+# Per published Release, one ubuntu job:
+#   1. The gate step validates the release's tag name in bash: "v" +
+#      a digit, then only the script's own charset — proving the
+#      value shell-safe for every later use.
+#   2. actions/checkout checks out exactly that tag — the fully
+#      qualified refs/tags/<tag> from the event's tag_name, which
+#      fails closed if the tag does not exist on the remote — and
+#      persists no git credentials.
+#   3. The verify step proves HEAD is the release event's tagged
+#      commit and that the tagged commit contains the packaging
+#      script — a stale tag stops here, unbuilt.
+#   4. actions/setup-go installs the Go toolchain pinned by go.mod.
+#   5. scripts/package_orchestra.sh --release --version <tag>
+#      --targets all cross-builds CGO_ENABLED=0 binaries for
+#      darwin/amd64, darwin/arm64, linux/amd64, linux/arm64 and
+#      writes, under dist/:
+#        orchestra-<tag>-darwin-amd64.tar.gz
+#        orchestra-<tag>-darwin-arm64.tar.gz
+#        orchestra-<tag>-linux-amd64.tar.gz
+#        orchestra-<tag>-linux-arm64.tar.gz
+#        orchestra-<tag>-SHA256SUMS
+#      The script itself fails closed — before any upload step runs —
+#      on a dirty tree, an invalid version charset, symlinked or
+#      secret-looking sources, or pre-existing outputs.
+#   6. The upload step verifies those five files exist, re-reads the
+#      published Release through the API by its tag, and uploads
+#      EXACTLY that enumerated list to that SAME existing Release —
+#      never a glob: dist/staging/ holds full unpacked packages and
+#      must stay out of the release. No step ever creates a Release.
+#
+# No-overwrite contract: this workflow never creates, never deletes,
+# and never overwrites a Release or an asset. A Release holding ANY
+# asset already — including one uploaded by hand — fails the run
+# instead of overwriting; uploads never pass --clobber, so even a
+# name collision that slips past the pre-check fails closed. The
+# asset check is advisory; the upload is the enforcement — between
+# the check and the upload someone can still add an asset (a race
+# this workflow cannot close), and a run that loses it stops
+# half-uploaded. Recovery is manual and yours: delete the partial
+# assets on github.com and re-run the workflow, or delete the
+# Release and publish a new one.
+#
+# This workflow runs no validation — no go vet, no go test, no gofmt, no
+# make, no bazel. Its only auth is the job-scoped GITHUB_TOKEN with
+# contents:write; validation belongs to the person publishing the release
+# (see README "Quick start"); CI validation is the separate pr-checker.yml.
+
+name: orchestra-release
+
+on:
+  release:
+    # Only publishing counts: a Release going out on github.com —
+    # a fresh publish from the UI or a draft promoted to published
+    # (including a prerelease). Creating or editing a draft does not
+    # run this workflow.
+    types: [published]
+
+jobs:
+  release:
+    name: Build the orchestra release for the published tag and attach it to that Release
+    runs-on: ubuntu-latest
+    # The event's tag name and release id reach the shell only as
+    # environment variables, never interpolated into a run: script
+    # — a crafted tag name cannot execute. The gate step below
+    # proves the tag's charset before anything uses it.
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+      RELEASE_ID: ${{ github.event.release.id }}
+    # Least privilege, scoped to this job only: uploading assets to
+    # the existing, human-published Release needs contents:write and
+    # nothing else.
+    permissions:
+      contents: write
+    # Serialize runs per release tag: a racing re-publish or re-run
+    # of the same tag queues behind the in-flight run and then meets
+    # the no-overwrite checks below.
+    concurrency:
+      group: orchestra-release-${{ github.event.release.tag_name }}
+      cancel-in-progress: false
+    steps:
+      - name: Gate — the published Release's tag must be a version tag
+        # GitHub's release filter cannot constrain tag names, and a
+        # glob like "v[0-9]*" would match far more than intended; the
+        # strict check lives here, in bash. It mirrors the packaging
+        # script's own charset (letters, digits, '.', '_', '-', '+',
+        # at most 64 characters) and requires "v" + a digit first,
+        # so every later use of the tag is provably shell-safe.
+        run: |
+          set -euo pipefail
+          tag="${RELEASE_TAG:?the release event carries no tag name}"
+          re='^v[0-9][A-Za-z0-9._+-]{0,62}$'
+          if [[ ! "$tag" =~ $re ]]; then
+            echo "::error::release tag '$tag' is not a version tag (v1.2.3-style: 'v' then a digit; then only letters, digits, '.', '_', '-', '+'; at most 64 characters) — nothing was built or uploaded" >&2
+            exit 1
+          fi
+          echo "version tag '$tag' accepted"
+
+      - name: Check out exactly the tagged commit
+        # The fully qualified tag ref built from the event's tag_name
+        # — not github.ref, and not the Release's target branch: the
+        # fetch fails closed if that tag does not exist on the
+        # remote, and the charset gate above has already proven the
+        # name safe.
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
+          # The packaging script needs only read-only git; keep the
+          # token out of git's credential store entirely.
+          persist-credentials: false
+
+      - name: Verify the checkout is the tagged commit
+        # Fail closed on a stale tag. For a published release the
+        # event's GITHUB_SHA is the tagged commit, so HEAD must
+        # equal it; and the tagged commit must actually contain the
+        # packaging script this job runs next — a tag pointing at a
+        # commit from before the workflow and script existed stops
+        # here, unbuilt.
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          tagged="${GITHUB_SHA:?}"
+          if [ "$head" != "$tagged" ]; then
+            echo "::error::checked-out commit $head is not the release event's tagged commit $tagged — refusing to build from anything but the Release's tag" >&2
+            exit 1
+          fi
+          if [ ! -f scripts/package_orchestra.sh ]; then
+            echo "::error::the tagged commit $head predates scripts/package_orchestra.sh (stale tag) — nothing was built or uploaded. Point the Release's tag at a commit that contains the workflow and the packaging script (typically the tip of the merged default branch), then delete and re-publish the Release." >&2
+            exit 1
+          fi
+          echo "building the Release from tagged commit $head"
+
+      - name: Set up Go (version pinned by go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Package orchestra for all four targets
+        # The tag is quoted from the environment. The gate has
+        # already restricted it to "v" + digit names, and the script
+        # charset-validates the version again
+        # ([A-Za-z0-9][A-Za-z0-9._+-]{0,63}) and dies (exit 2) on
+        # anything else — before a single file is written.
+        run: |
+          set -euo pipefail
+          bash scripts/package_orchestra.sh \
+            --release --version "${RELEASE_TAG:?}" --targets all
+
+      - name: Upload the tarballs and SHA256SUMS to the published Release
+        # gh is preinstalled on ubuntu runners; it authenticates from
+        # GH_TOKEN and never needs git credentials. This step never
+        # creates a Release: the trigger guarantees one exists, and
+        # filling in that same Release is the whole point.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="${RELEASE_TAG:?the release event carries no tag name}"
+
+          # The exact, enumerated upload payload — never a glob.
+          files=(
+            "dist/orchestra-${tag}-darwin-amd64.tar.gz"
+            "dist/orchestra-${tag}-darwin-arm64.tar.gz"
+            "dist/orchestra-${tag}-linux-amd64.tar.gz"
+            "dist/orchestra-${tag}-linux-arm64.tar.gz"
+            "dist/orchestra-${tag}-SHA256SUMS"
+          )
+          for f in "${files[@]}"; do
+            if [ ! -f "$f" ]; then
+              echo "::error::expected release artifact '$f' was not produced; refusing to upload a partial set" >&2
+              exit 1
+            fi
+          done
+
+          # Re-read the Release through the API by its tag. A failing
+          # lookup is NOT an empty Release: the trigger guarantees a
+          # published Release existed, so "not found" means it is gone
+          # (or unreachable) and the run stops without uploading.
+          if ! meta="$(gh api "repos/${GH_REPO:?}/releases/tags/${tag}" \
+              --jq '"\(.id) \(.assets | length)"')"; then
+            echo "::error::cannot read the Release for tag '$tag' through the GitHub API — this is NOT treated as an empty Release to fill in; nothing was uploaded. Check the Releases page on github.com, then re-run the workflow." >&2
+            exit 1
+          fi
+          read -r release_id asset_count <<<"$meta"
+          case "$asset_count" in
+            ''|*[!0-9]*)
+              echo "::error::unexpected API reply for tag '$tag' (asset count '$asset_count'); nothing was uploaded" >&2
+              exit 1
+              ;;
+          esac
+          # The same Release that triggered this run — a deleted and
+          # re-created Release carrying the same tag is a different
+          # one, and gets nothing.
+          if [ "$release_id" != "${RELEASE_ID:?}" ]; then
+            echo "::error::the Release found for tag '$tag' (id $release_id) is not the Release that triggered this run (id ${RELEASE_ID}) — it was probably deleted and re-created; refusing to upload to a different Release" >&2
+            exit 1
+          fi
+          if [ "$asset_count" -ne 0 ]; then
+            echo "::error::Release '$tag' already has $asset_count asset(s) — including any uploaded by hand; refusing to overwrite them. Delete those assets yourself on github.com and re-run the workflow, or delete the Release and publish a new one." >&2
+            exit 1
+          fi
+
+          # The checks above narrow the race; this upload is the
+          # enforcement. Without --clobber, any asset name that
+          # already exists — however it appeared — fails closed, so
+          # an existing asset is never overwritten. A run that loses
+          # the race can stop half-uploaded; recovery is manual:
+          # delete the partial assets on github.com, then re-run.
+          gh release upload "$tag" "${files[@]}"
+
+          gh release view "$tag" --json url --jq .url

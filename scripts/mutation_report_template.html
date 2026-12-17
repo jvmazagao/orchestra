@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Relatório de Mutação</title>
+    <style>
+        :root {
+            --bg: #f8fafc;
+            --surface: #ffffff;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --border: #e2e8f0;
+            --primary: #4f46e5;
+
+            --c-killed-bg: #dcfce7;
+            --c-killed-text: #14532d;
+            --c-lived-bg: #fee2e2;
+            --c-lived-text: #7f1d1d;
+            --c-uncov-bg: #fef08a;
+            --c-uncov-text: #713f12;
+            --c-other-bg: #f1f5f9;
+            --c-other-text: #334155;
+
+            --font: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+            --shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            --radius: 0.75rem;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background-color: var(--bg);
+            color: var(--text-main);
+            font-family: var(--font);
+            line-height: 1.5;
+            padding: 2rem 1rem;
+            -webkit-font-smoothing: antialiased;
+        }
+        .app-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+        }
+
+        /* Header */
+        .header {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        .header h1 {
+            font-size: 2rem;
+            font-weight: 700;
+            letter-spacing: -0.025em;
+            color: var(--text-main);
+        }
+        .meta-info {
+            display: flex;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+            font-size: 0.875rem;
+        }
+        .meta-tag {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 0.25rem 0.75rem;
+            border-radius: 9999px;
+            font-weight: 500;
+            box-shadow: var(--shadow-sm);
+        }
+
+        /* Warnings */
+        .warnings {
+            background: #fffbeb;
+            border: 1px solid #fde68a;
+            border-left: 4px solid #f59e0b;
+            padding: 1.25rem;
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-sm);
+        }
+        .warnings strong { color: #b45309; display: block; margin-bottom: 0.5rem; }
+        .warnings ul { margin-left: 1.5rem; color: #92400e; font-size: 0.875rem; }
+        .hidden { display: none !important; }
+
+        /* Metrics */
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 1.5rem;
+        }
+        .metric-card {
+            background: var(--surface);
+            padding: 1.5rem;
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-sm);
+            border: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .metric-card:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow);
+        }
+        .metric-title {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        .metric-value {
+            font-size: 2rem;
+            font-weight: 700;
+            line-height: 1;
+        }
+        .metric-highlight-lived { color: var(--c-lived-text); }
+        .metric-highlight-killed { color: var(--c-killed-text); }
+
+        .metric-caveat {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-align: right;
+            font-style: italic;
+            margin-top: -1rem;
+        }
+
+        /* Controls */
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1.5rem;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .search-box {
+            flex-grow: 1;
+            max-width: 400px;
+        }
+        .search-box input {
+            width: 100%;
+            padding: 0.625rem 1rem;
+            border: 1px solid var(--border);
+            border-radius: 0.5rem;
+            font-size: 0.875rem;
+            color: var(--text-main);
+            background: var(--surface);
+            box-shadow: var(--shadow-sm);
+            transition: border-color 0.2s, box-shadow 0.2s;
+            outline: none;
+        }
+        .search-box input:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+        }
+        .search-box input::placeholder { color: #94a3b8; }
+
+        .filters {
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+        .filter-btn {
+            padding: 0.5rem 1rem;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            border-radius: 9999px;
+            font-size: 0.875rem;
+            font-weight: 500;
+            cursor: pointer;
+            color: var(--text-muted);
+            box-shadow: var(--shadow-sm);
+            transition: all 0.2s;
+        }
+        .filter-btn:hover {
+            background: #f1f5f9;
+            color: var(--text-main);
+        }
+        .filter-btn:focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 2px;
+        }
+        .filter-btn.active {
+            background: var(--text-main);
+            color: var(--surface);
+            border-color: var(--text-main);
+        }
+
+        /* Table */
+        .table-container {
+            background: var(--surface);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            border: 1px solid var(--border);
+            overflow: hidden;
+            overflow-x: auto;
+        }
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+        }
+        .data-table th {
+            background: #f8fafc;
+            padding: 1rem 1.5rem;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+            font-weight: 600;
+            border-bottom: 1px solid var(--border);
+            white-space: nowrap;
+        }
+        .data-table td {
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid var(--border);
+            font-size: 0.875rem;
+            color: var(--text-main);
+        }
+        .data-table tr:last-child td { border-bottom: none; }
+        .data-table tr:hover { background: #f8fafc; }
+        .data-table tr.muted-row td { opacity: 0.6; }
+        .data-table tr.muted-row:hover td { opacity: 1; }
+
+        .mut-row.cursor-pointer { cursor: pointer; transition: background 0.15s; }
+        .mut-row.cursor-pointer:hover { background: #f1f5f9; }
+        .mut-details-row td {
+            padding: 0;
+            border-bottom: 2px solid var(--border);
+            background: #fafaf9;
+        }
+        .mut-details-container {
+            padding: 1.5rem;
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 1.5rem;
+            box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.03);
+            animation: slideDown 0.2s ease-out forwards;
+        }
+        @keyframes slideDown {
+            from { opacity: 0; transform: translateY(-5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @media (min-width: 768px) {
+            .mut-details-container { grid-template-columns: 1fr 1fr; }
+            .code-box { grid-column: span 2; }
+        }
+        .mut-detail-section { display: flex; flex-direction: column; gap: 0.5rem; }
+        .mut-detail-section h4 {
+            font-size: 0.875rem;
+            color: var(--text-main);
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 0.25rem;
+            font-weight: 600;
+        }
+        .text-muted { color: var(--text-muted); }
+        .text-sm { font-size: 0.875rem; }
+        .text-xs { font-size: 0.75rem; }
+        .mb-2 { margin-bottom: 0.5rem; }
+
+        .guidance-box p {
+            font-size: 0.875rem;
+            background: #fff;
+            border-left: 3px solid var(--primary);
+            padding: 0.75rem 1rem;
+            border-radius: 0 0.25rem 0.25rem 0;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .diff-block {
+            background: #1e293b;
+            color: #f8fafc;
+            padding: 1rem;
+            border-radius: 0.375rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.8125rem;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+            line-height: 1.4;
+        }
+        .diff-block div { padding: 0 0.25rem; }
+
+        .diff-flex { display: flex; gap: 1rem; flex-wrap: wrap; }
+        .diff-col { flex: 1; min-width: 300px; display: flex; flex-direction: column; gap: 0.25rem; }
+        .diff-col pre {
+            background: #f1f5f9;
+            padding: 0.75rem;
+            border-radius: 0.375rem;
+            border: 1px solid var(--border);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.8125rem;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            margin: 0;
+        }
+        .diff-col strong {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            color: var(--text-muted);
+        }
+
+        .test-list {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            max-height: 200px;
+            overflow-y: auto;
+            background: #fff;
+            border: 1px solid var(--border);
+            border-radius: 0.375rem;
+        }
+        .test-list li {
+            padding: 0.5rem 0.75rem;
+            border-bottom: 1px solid var(--border);
+            font-size: 0.8125rem;
+            font-family: ui-monospace, SFMono-Regular, monospace;
+            color: var(--text-main);
+        }
+        .test-list li:last-child { border-bottom: none; }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.25rem 0.75rem;
+            border-radius: 9999px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            letter-spacing: 0.025em;
+        }
+        .status-LIVED { background: var(--c-lived-bg); color: var(--c-lived-text); }
+        .status-KILLED { background: var(--c-killed-bg); color: var(--c-killed-text); }
+        .status-NOT_COVERED { background: var(--c-uncov-bg); color: var(--c-uncov-text); }
+        .status-NO_TESTS { background: #fed7aa; color: #9a3412; }
+        .status-OTHER { background: var(--c-other-bg); color: var(--c-other-text); }
+
+        .code-font {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.8125rem;
+            background: #f1f5f9;
+            color: #334155;
+            padding: 0.25rem 0.5rem;
+            border-radius: 0.375rem;
+            border: 1px solid #e2e8f0;
+            word-break: break-all;
+        }
+
+        .pagination-container {
+            padding: 1.5rem;
+            text-align: center;
+            border-top: 1px solid var(--border);
+            background: #f8fafc;
+        }
+        .load-more-btn {
+            padding: 0.75rem 1.5rem;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 9999px;
+            font-size: 0.875rem;
+            font-weight: 500;
+            cursor: pointer;
+            color: var(--text-main);
+            box-shadow: var(--shadow-sm);
+            transition: all 0.2s;
+        }
+        .load-more-btn:hover { background: #f1f5f9; }
+
+        .empty-state {
+            padding: 4rem 2rem;
+            text-align: center;
+            color: var(--text-muted);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 1rem;
+        }
+        .empty-state-icon {
+            font-size: 2.5rem;
+            opacity: 0.5;
+        }
+        .empty-state p {
+            font-size: 1rem;
+            font-weight: 500;
+        }
+
+        @media (max-width: 768px) {
+            .controls { flex-direction: column; align-items: stretch; gap: 1rem; }
+            .search-box { max-width: none; }
+            .filters { justify-content: stretch; }
+            .filter-btn { flex: 1; text-align: center; }
+            .metrics-grid { grid-template-columns: repeat(2, 1fr); }
+        }
+        @media (max-width: 480px) {
+            .metrics-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <script id="mutation-data" type="application/json">
+        __MUTATION_DATA__
+    </script>
+
+    <div class="app-container">
+        <header class="header">
+            <h1>Relatório de Testes de Mutação</h1>
+            <div class="meta-info" id="meta-info"></div>
+        </header>
+
+        <section id="warnings-section" class="warnings hidden" aria-live="polite"></section>
+
+        <section class="metrics-grid" id="metrics-grid"></section>
+        <p class="metric-caveat" id="metric-caveat"></p>
+
+        <section class="controls">
+            <div class="search-box">
+                <input type="text" id="search-input" placeholder="Buscar por arquivo, tipo ou ID..." aria-label="Buscar mutações">
+            </div>
+            <div class="filters" id="status-filters" role="group" aria-label="Filtrar por status">
+                <button class="filter-btn active" data-status="all" aria-pressed="true">Todos</button>
+                <button class="filter-btn" data-status="LIVED" aria-pressed="false">Sobreviventes</button>
+                <button class="filter-btn" data-status="NOT_COVERED" aria-pressed="false">Não Cobertos</button>
+                <button class="filter-btn" data-status="NO_TESTS" aria-pressed="false">Sem Testes</button>
+                <button class="filter-btn" data-status="KILLED" aria-pressed="false">Mortos</button>
+                <button class="filter-btn" data-status="OTHER" aria-pressed="false">Outros</button>
+            </div>
+        </section>
+
+        <section class="table-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Status</th>
+                        <th>Arquivo</th>
+                        <th>Linha:Coluna</th>
+                        <th>Tipo da Mutação</th>
+                        <th>ID</th>
+                    </tr>
+                </thead>
+                <tbody id="mutations-tbody"></tbody>
+            </table>
+            <div id="pagination-container" class="pagination-container hidden">
+                <button id="load-more-btn" class="load-more-btn">
+                    Exibindo <span id="showing-count">0</span> de <span id="total-filtered-count">0</span> — Carregar Mais
+                </button>
+            </div>
+            <div id="empty-state" class="empty-state hidden">
+                <div class="empty-state-icon">🔍</div>
+                <p>Nenhuma mutação encontrada para os filtros aplicados.</p>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            let data;
+            try {
+                const rawData = document.getElementById('mutation-data').textContent.trim();
+                if (rawData === '__MUTATION_DATA__') {
+                    throw new Error("Placeholder __MUTATION_DATA__ não foi substituído.");
+                }
+                data = JSON.parse(rawData);
+            } catch (e) {
+                data = {
+                    tool: "Desconhecida", scope: "N/A", source: "N/A",
+                    metrics: { total: 0, killed: 0, lived: 0, not_covered: 0, other: 0, efficacy: 0, coverage: 0 },
+                    warnings: ["Aviso: Não foi possível carregar os dados de mutação. " + e.message],
+                    mutations: []
+                };
+            }
+
+            function createElement(tag, className, text) {
+                const el = document.createElement(tag);
+                if (className) el.className = className;
+                if (text !== undefined) el.textContent = text;
+                return el;
+            }
+
+            function createCodeCell(text) {
+                const td = document.createElement('td');
+                if (text !== null && text !== undefined && text !== '') {
+                    td.appendChild(createElement('span', 'code-font', String(text)));
+                } else {
+                    td.textContent = '-';
+                }
+                return td;
+            }
+
+            // 1. Render Meta Info
+            const metaEl = document.getElementById('meta-info');
+            if (data.tool) metaEl.appendChild(createElement('span', 'meta-tag', `Ferramenta: ${data.tool}`));
+            if (data.scope) metaEl.appendChild(createElement('span', 'meta-tag', `Escopo: ${data.scope}`));
+            if (data.source) metaEl.appendChild(createElement('span', 'meta-tag', `Origem: ${data.source}`));
+            if (metaEl.children.length === 0) metaEl.appendChild(createElement('span', 'meta-tag', 'Metadados não disponíveis'));
+
+            // 2. Render Warnings
+            if (data.warnings && data.warnings.length > 0) {
+                const warningsSec = document.getElementById('warnings-section');
+                warningsSec.classList.remove('hidden');
+                warningsSec.appendChild(createElement('strong', '', 'Avisos e Discrepâncias Encontradas:'));
+                const ul = document.createElement('ul');
+                data.warnings.forEach(w => {
+                    ul.appendChild(createElement('li', '', w));
+                });
+                warningsSec.appendChild(ul);
+            }
+
+            // 3. Render Metrics & Caveat
+            const m = data.metrics || {};
+            const isGremlins = data.tool && data.tool.toLowerCase().includes('gremlins');
+            const caveatEl = document.getElementById('metric-caveat');
+            if (isGremlins) {
+                caveatEl.textContent = '* Nota: O total exibido reflete os registros na tabela. A contagem interna da ferramenta pode omitir mutantes não cobertos.';
+            } else {
+                caveatEl.style.display = 'none';
+            }
+
+            const metricsGrid = document.getElementById('metrics-grid');
+            const formatMetric = (val, isPercent = false) => {
+                if (val === null || val === undefined) return '-';
+                return isPercent ? `${val}%` : String(val);
+            };
+
+            // Safe null checks for efficacy highlight
+            const efficacyHighlight = (m.efficacy === null || m.efficacy === undefined) ? '' : (m.efficacy < 80 ? 'metric-highlight-lived' : 'metric-highlight-killed');
+
+            const cards = [
+                { label: isGremlins ? 'Total Mutações*' : 'Total Mutações', value: formatMetric(m.total) },
+                { label: 'Eficácia', value: formatMetric(m.efficacy, true), highlight: efficacyHighlight },
+                { label: 'Cobertura', value: formatMetric(m.coverage, true) },
+                { label: 'Sobreviventes', value: formatMetric(m.lived), highlight: m.lived > 0 ? 'metric-highlight-lived' : '' },
+                { label: 'Não Cobertos', value: formatMetric(m.not_covered), highlight: m.not_covered > 0 ? 'metric-highlight-lived' : '' },
+                { label: 'Mortos', value: formatMetric(m.killed), highlight: m.killed > 0 ? 'metric-highlight-killed' : '' }
+            ];
+
+            cards.forEach(c => {
+                const div = createElement('div', 'metric-card');
+                div.appendChild(createElement('div', 'metric-title', c.label));
+                div.appendChild(createElement('div', `metric-value ${c.highlight || ''}`, c.value));
+                metricsGrid.appendChild(div);
+            });
+
+            // 4. Mutações e Filtros com Paginação
+            let mutations = data.mutations || [];
+
+            const statusWeight = { 'LIVED': 1, 'NOT_COVERED': 2, 'NO_TESTS': 2, 'KILLED': 3, 'OTHER': 4 };
+            mutations.sort((a, b) => {
+                const wA = statusWeight[a.status] || 5;
+                const wB = statusWeight[b.status] || 5;
+                if (wA !== wB) return wA - wB;
+                const fileA = a.file || '';
+                const fileB = b.file || '';
+                if (fileA !== fileB) return fileA.localeCompare(fileB);
+                return (a.line || 0) - (b.line || 0);
+            });
+
+            let currentFilterStatus = 'all';
+            let currentSearchText = '';
+
+            const PAGE_SIZE = 200;
+            let filteredMutations = [];
+            let displayedCount = 0;
+
+            const tbody = document.getElementById('mutations-tbody');
+            const emptyState = document.getElementById('empty-state');
+            const table = document.querySelector('.data-table');
+            const paginationContainer = document.getElementById('pagination-container');
+
+            function createDetailsContent(mut) {
+                const container = createElement('div', 'mut-details-container');
+
+                // 1. Guidance Section
+                const guidanceBox = createElement('div', 'mut-detail-section guidance-box');
+                const guidanceTitle = createElement('h4', '', 'Próximos Passos & Análise');
+                const guidanceText = createElement('p', '');
+
+                if (mut.status === 'LIVED') {
+                    guidanceText.textContent = 'O mutante sobreviveu. Nenhum teste selecionado detectou a alteração. Avalie se é necessário reforçar as asserções ou adicionar novos testes.';
+                } else if (mut.status === 'NOT_COVERED') {
+                    guidanceText.textContent = 'O mutante não foi coberto por nenhum teste durante a execução. Crie ou ajuste testes para atingir este código.';
+                } else if (mut.status === 'NO_TESTS') {
+                    if (Array.isArray(mut.tests) && mut.tests.length > 0) {
+                        guidanceText.textContent = 'Status NO_TESTS, porém há testes associados à função. Investigue se estes testes foram filtrados na coleta ou não executaram adequadamente.';
+                    } else {
+                        guidanceText.textContent = 'Status NO_TESTS. Investigue a descoberta, seleção e mapeamento de testes para este trecho antes de concluir que testes adicionais são necessários.';
+                    }
+                } else if (mut.status === 'KILLED') {
+                    guidanceText.textContent = 'O mutante foi morto, produzindo uma falha durante a execução dos testes.';
+                } else {
+                    guidanceText.textContent = 'Resultado de mutação com status alternativo. Avalie manualmente (ex.: timeout, erro de compilação, etc).';
+                }
+
+                guidanceBox.appendChild(guidanceTitle);
+                guidanceBox.appendChild(guidanceText);
+                container.appendChild(guidanceBox);
+
+                // 2. Code Changes Section
+                const codeBox = createElement('div', 'mut-detail-section code-box');
+                const codeTitle = createElement('h4', '', 'Alteração (Diff)');
+                codeBox.appendChild(codeTitle);
+
+                if (mut.diff) {
+                    const pre = createElement('pre', 'diff-block');
+                    mut.diff.split('\n').forEach(line => {
+                        const lineEl = document.createElement('div');
+                        lineEl.textContent = line;
+                        if (line.startsWith('+') && !line.startsWith('+++')) {
+                            lineEl.style.color = '#4ade80';
+                            lineEl.style.backgroundColor = 'rgba(74, 222, 128, 0.1)';
+                        } else if (line.startsWith('-') && !line.startsWith('---')) {
+                            lineEl.style.color = '#f87171';
+                            lineEl.style.backgroundColor = 'rgba(248, 113, 113, 0.1)';
+                        } else if (line.startsWith('@@')) {
+                            lineEl.style.color = '#94a3b8';
+                        }
+                        pre.appendChild(lineEl);
+                    });
+                    codeBox.appendChild(pre);
+                } else if (mut.original || mut.mutated) {
+                    const diffFlex = createElement('div', 'diff-flex');
+                    const origCol = createElement('div', 'diff-col');
+                    origCol.appendChild(createElement('strong', '', 'Original:'));
+                    const origPre = createElement('pre', '');
+                    origPre.textContent = mut.original || '';
+                    origCol.appendChild(origPre);
+
+                    const mutCol = createElement('div', 'diff-col');
+                    mutCol.appendChild(createElement('strong', '', 'Mutante:'));
+                    const mutPre = createElement('pre', '');
+                    mutPre.textContent = mut.mutated || '';
+                    mutCol.appendChild(mutPre);
+
+                    diffFlex.appendChild(origCol);
+                    diffFlex.appendChild(mutCol);
+                    codeBox.appendChild(diffFlex);
+                } else {
+                    const noDiff = createElement('p', 'text-muted text-sm', 'Detalhes de código indisponíveis ou não aplicáveis (ex.: Gremlins).');
+                    codeBox.appendChild(noDiff);
+                }
+                container.appendChild(codeBox);
+
+                // 3. Tests Section
+                const testsBox = createElement('div', 'mut-detail-section tests-box');
+                const testsTitle = createElement('h4', '', 'Testes Associados');
+                testsBox.appendChild(testsTitle);
+
+                if (Array.isArray(mut.tests)) {
+                    if (mut.tests.length === 0) {
+                        testsBox.appendChild(createElement('p', 'text-sm text-muted', 'Verificado: Nenhum teste associado.'));
+                    } else {
+                        const caveat = createElement('p', 'text-xs text-muted mb-2', 'Nota: A associação é a nível de função. Não garante execução nem cobertura direta no mutante.');
+                        testsBox.appendChild(caveat);
+                        const ul = document.createElement('ul');
+                        ul.className = 'test-list';
+                        mut.tests.forEach(t => {
+                            const li = createElement('li', '', t);
+                            ul.appendChild(li);
+                        });
+                        testsBox.appendChild(ul);
+                    }
+                } else {
+                    testsBox.appendChild(createElement('p', 'text-sm text-muted', 'Associação desconhecida ou indisponível.'));
+                }
+                container.appendChild(testsBox);
+
+                return container;
+            }
+
+            tbody.addEventListener('click', (e) => {
+                const tr = e.target.closest('tr.mut-row');
+                if (!tr) return;
+
+                let nextTr = tr.nextElementSibling;
+                if (nextTr && nextTr.classList.contains('mut-details-row')) {
+                    nextTr.classList.toggle('hidden');
+                    return;
+                }
+
+                const mut = tr.mutData;
+                if (!mut) return;
+
+                const detailsTr = document.createElement('tr');
+                detailsTr.className = 'mut-details-row';
+                const td = document.createElement('td');
+                td.colSpan = 5;
+                td.appendChild(createDetailsContent(mut));
+                detailsTr.appendChild(td);
+
+                tr.parentNode.insertBefore(detailsTr, tr.nextSibling);
+            });
+
+            tbody.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    const tr = e.target.closest('tr.mut-row');
+                    if (tr) {
+                        e.preventDefault();
+                        tr.click();
+                    }
+                }
+            });
+
+            function renderTable(reset = true) {
+                if (reset) {
+                    tbody.innerHTML = '';
+                    displayedCount = 0;
+
+                    filteredMutations = mutations.filter(mut => {
+                        const isOther = !['LIVED', 'KILLED', 'NOT_COVERED', 'NO_TESTS'].includes(mut.status);
+                        const matchStatus = currentFilterStatus === 'all' ||
+                                            mut.status === currentFilterStatus ||
+                                            (currentFilterStatus === 'OTHER' && isOther);
+
+                        const textToSearch = `${mut.file || ''} ${mut.type || ''} ${mut.id || ''}`.toLowerCase();
+                        const matchText = textToSearch.includes(currentSearchText);
+
+                        return matchStatus && matchText;
+                    });
+                }
+
+                if (filteredMutations.length === 0) {
+                    table.classList.add('hidden');
+                    paginationContainer.classList.add('hidden');
+                    emptyState.classList.remove('hidden');
+
+                    const icon = emptyState.querySelector('.empty-state-icon');
+                    const text = emptyState.querySelector('p');
+
+                    if (mutations.length === 0 && m.total > 0) {
+                        icon.textContent = '📊';
+                        text.textContent = 'Dados agregados; sem detalhes por mutante disponíveis.';
+                    } else {
+                        icon.textContent = '🔍';
+                        text.textContent = 'Nenhuma mutação encontrada para os filtros aplicados.';
+                    }
+                } else {
+                    table.classList.remove('hidden');
+                    emptyState.classList.add('hidden');
+
+                    const slice = filteredMutations.slice(displayedCount, displayedCount + PAGE_SIZE);
+                    const frag = document.createDocumentFragment();
+
+                    slice.forEach(mut => {
+                        const tr = document.createElement('tr');
+                        tr.className = 'mut-row cursor-pointer';
+                        tr.setAttribute('tabindex', '0');
+                        tr.mutData = mut;
+                        if (mut.status === 'KILLED') tr.classList.add('muted-row');
+
+                        const tdStatus = document.createElement('td');
+                        const validStatus = ['LIVED', 'KILLED', 'NOT_COVERED', 'NO_TESTS'].includes(mut.status) ? mut.status : 'OTHER';
+                        tdStatus.appendChild(createElement('span', `status-badge status-${validStatus}`, mut.status || 'DESCONHECIDO'));
+                        tr.appendChild(tdStatus);
+
+                        tr.appendChild(createCodeCell(mut.file));
+
+                        const line = mut.line !== null && mut.line !== undefined ? mut.line : '-';
+                        const col = mut.column !== null && mut.column !== undefined ? mut.column : '-';
+                        tr.appendChild(createElement('td', '', line === '-' && col === '-' ? '-' : `${line}:${col}`));
+
+                        tr.appendChild(createCodeCell(mut.type));
+                        tr.appendChild(createCodeCell(mut.id));
+
+                        frag.appendChild(tr);
+                    });
+
+                    tbody.appendChild(frag);
+                    displayedCount += slice.length;
+
+                    if (displayedCount < filteredMutations.length) {
+                        paginationContainer.classList.remove('hidden');
+                        document.getElementById('showing-count').textContent = displayedCount;
+                        document.getElementById('total-filtered-count').textContent = filteredMutations.length;
+                    } else {
+                        paginationContainer.classList.add('hidden');
+                    }
+                }
+            }
+
+            document.getElementById('load-more-btn').addEventListener('click', () => {
+                renderTable(false);
+            });
+
+            document.getElementById('search-input').addEventListener('input', (e) => {
+                currentSearchText = e.target.value.toLowerCase().trim();
+                renderTable(true);
+            });
+
+            const filterBtns = document.querySelectorAll('.filter-btn');
+            filterBtns.forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    filterBtns.forEach(b => {
+                        b.classList.remove('active');
+                        b.setAttribute('aria-pressed', 'false');
+                    });
+                    const target = e.currentTarget;
+                    target.classList.add('active');
+                    target.setAttribute('aria-pressed', 'true');
+                    currentFilterStatus = target.getAttribute('data-status');
+                    renderTable(true);
+                });
+            });
+
+            // Render Inicial
+            renderTable(true);
+        });
+    </script>
+</body>
+</html>

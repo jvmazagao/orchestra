@@ -1,0 +1,48 @@
+# agentsync.yaml — neutral tier and target mapping for this kit.
+#
+# Semantics (Phase 1, validate-only — see schemas/README.md for the full
+# schema reference):
+#
+#   version            kit schema version; only 1 is supported.
+#   tools.<tool>.tiers explicit list of tiers allowed to use <tool>.
+#                      <tool> must be one of: read, search, shell, edit, web.
+#                      Each tier must be one of: maestro, fast, strong.
+#   targets.<name>.<tier>
+#                      per-target tier entries. `enabled` defaults to false.
+#                      An enabled entry requires a non-empty model that is not
+#                      a placeholder, and a tier granted by the tools mapping.
+#
+# LIMITS:
+# - No harness-native configuration is generated from this file in Phase 1.
+# - agent-kit does not know, and does not verify, any installed harness's
+#   model IDs. The `example-target` entry below is DISABLED and its model is
+#   an ILLUSTRATIVE PLACEHOLDER — it is not an installed tool configuration.
+#   Replace the target name and model with real values from your installed
+#   harness before setting enabled: true.
+
+version: 1
+
+tools:
+  read:
+    tiers: [maestro, fast, strong]
+  search:
+    tiers: [maestro, fast, strong]
+  # The tier map is neutral and validate-only: it says which tiers MAY
+  # claim a tool in a role file's capabilities — it is never a direct
+  # installer grant of the tool to any agent. fast joins shell's tiers
+  # so the fast-tier builder role may claim its approval-gated,
+  # filesystem-only shell; the per-role permissions the installers
+  # generate still deny shell outright for the other fast-tier roles,
+  # ranger and designer.
+  shell:
+    tiers: [maestro, fast, strong]
+  edit:
+    tiers: [fast, strong]
+  web:
+    tiers: [maestro, strong]
+
+targets:
+  example-target:
+    maestro:
+      enabled: false
+      model: "REPLACE_WITH_INSTALLED_MODEL"

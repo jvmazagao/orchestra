@@ -1,0 +1,9 @@
+# ast-grep project configuration for agent-kit.
+#
+# This rule lane is opt-in: run it via `make ast-check`. It is not wired into
+# `make changed`, hooks, or CI. The CLI is a pinned local dev dependency;
+# install it with `npm ci` (no automatic network installs).
+ruleDirs:
+  - rules
+testConfigs:
+  - testDir: rule-tests
