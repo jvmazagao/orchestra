@@ -26,28 +26,22 @@ commands yourself.
   `.opencode/` configuration; a project directory is only read, to warn
   about overrides (see below).
 - **A fixed mapping, not a generator.** The installer composes exactly
-  seven kit roles into seven OpenCode agents, and copies exactly
-  eighteen kit skills as starter skills — the ten (the nine original
-  plus `commit-pr`) plus the eight product-management skills. It does
-  not expose a flag to install a
-  subset, rename an agent, or add extra skills. The eight
-  product-management skills (`competitive-brief`, `metrics-review`,
-  `product-brainstorming`, `roadmap-update`, `sprint-planning`,
-  `stakeholder-update`, `synthesize-research`, `write-spec` — adapted
-  from the upstream anthropics/knowledge-work-plugins
-  "product-management" plugin, v1.2.0, Apache-2.0, pinned at commit
-  f25a35d97b8f776bae5361a19172c4d23b7694d6) are granted to the
-  maestro alone: per-task working tools for the product-management
-  tasks a user's request may name, whose outputs stay drafts.
-  `commit-pr`, the kit-authored task-scoped Git and pull-request
-  workflow skill, is granted to the maestro alone the same way: a
+  seven kit roles into seven OpenCode agents, and copies the selected
+  starter skills from the fixed ten-skill catalog (`context-task`,
+  `commit-pr`, `react`, `python`, `go`, `web-research`, `docs-research`,
+  `papers-research`, `project-docs`, `no-ai-slop`). It does not expose
+  a flag to rename an agent or add extra skills; the one selection
+  surface — the `--skills` flag and the guided menu's prompt — is
+  [cli/features/install.md](cli/features/install.md). `commit-pr`,
+  the kit-authored task-scoped Git and pull-request
+  workflow skill, is granted to the maestro alone: a
   per-task flow applied only on the user's explicit request, its
   steps spanning the task — the branch may be created from an
   agreed base before implementation begins, while the commit
   follows review and push and pull request follow completion —
   never speculatively, never part of the brief (context-task
-  stays the single initial brief skill), and unlike the drafts-only
-  product-management skills it routes an execution flow while
+  stays the single initial brief skill), and it routes an execution
+  flow while
   granting nothing: each Git/PR shell call runs under the run's
   effective rules, and validation stays the user's (see below and
   [commit-pr-runbook.md](commit-pr-runbook.md)).
@@ -104,13 +98,13 @@ commands yourself.
   other than the file this command manages, so the run refuses rather
   than rewriting a file OpenCode might not even use.
 
-## The seven agents and eighteen skills
+## The seven agents and ten skills
 
 The role → agent mapping is fixed in `internal/opencodeinstall/rolespec.go`:
 
 | Role (kit source) | OpenCode agent | Mode | Granted skills |
 | --- | --- | --- | --- |
-| `roles/maestro.md` | `maestro` | `primary` | `context-task`, `competitive-brief`, `metrics-review`, `product-brainstorming`, `roadmap-update`, `sprint-planning`, `stakeholder-update`, `synthesize-research`, `write-spec`, `commit-pr` |
+| `roles/maestro.md` | `maestro` | `primary` | `context-task`, `commit-pr` |
 | `roles/ranger.md` | `ranger` | `subagent` | none |
 | `roles/designer.md` | `designer` | `subagent` | none |
 | `roles/builder.md` | `builder` | `subagent` | `react`, `python`, `go`, `no-ai-slop` |
@@ -125,66 +119,61 @@ researcher agent explicitly — while `default_agent` still names
 written" below). `scout` replaces the earlier researcher subagent as
 maestro's read-only research child; `validator` is the newest maestro
 child — a one-shot post-implementation verification delegate,
-dispatched only after implementation has returned. maestro's
+dispatched only after implementation has returned and maestro's
+integration review. maestro's
 subagent delegation covers `ranger`, `designer`, `builder`, `scout`,
 and `validator` — never the researcher.
 
 `validator`'s full v1 contract lives in `roles/validator.md`;
-summarized here, not copied. Maestro hands it the task acceptance
-spec plus the implementation's reported evidence, once, after
-implementation has returned. It derives the exact check list from
-those criteria plus the project's declared checks — Makefile targets,
-task runners, scripts, CI configuration, documented commands — which
+summarized here, not copied. Maestro hands it the original scope and
+acceptance criteria, the changed files, the implementation's reported
+evidence, and the known restrictions and policies — once, after
+implementation has returned and maestro's integration review. It
+derives the exact check list from those criteria plus a bounded
+read-only discovery of what the repo itself declares — agent
+instructions, Makefile targets and task runners, scripts, CI
+configuration, rules, and the exceptions those rules state — which
 are read-only leads to it, never executable authority: it never
 executes a Markdown body, a script, or any artifact to discover or
-perform a check, and where the project declares no checks it does a
-bounded read-only discovery and says so in the proposal. The user
-approves the entire exact list once, and that approval is not shell
-authorization — each shell call still requires the per-call approval
-the runtime or the project's effective instructions demand. It runs
-only the approved checks, and only where the project's effective
-rules allow the run: under this integration's operator rule no
-composed agent executes Bazel, Gazelle, format, lint, tests, or any
-wrapper or Make target that invokes them, and in agent-kit the user
-owns all validation, so there the validator proposes the exact
-commands and interprets user-provided results only. It never reads or
-changes `.env` files (`.env.example` is safe to read), adds no
-declaration schema or runner, makes no edits, and returns to maestro
-one verdict per check — pass, fail, or not-checked, with the exact
-command, exit status, and cited evidence, plus functional
-traceability to the acceptance criteria — never a readiness claim;
-maestro owns the fixes.
+perform a check, and it assumes no `make changed`-style umbrella,
+`make lint`, or `make test` exists or covers everything — where
+present, an umbrella is checked against the criteria, and the
+opt-in checks the criteria or policies reach beyond the default
+umbrella are included. It separates coverage from availability
+(configured, partial, not located, or blocked), preserves the
+repo's mandated entry points wherever they are effective — an absent
+or conflicting wrapper is reported for the user's decision, never
+bypassed — and where no checks are provisioned it invents none: the
+uncovered criteria stay unverified, and provisioning missing
+validation is a separately scoped, approved builder task, never a
+validator edit. The user approves the entire exact list once, and
+that approval is not shell authorization — each shell call still
+requires the per-call approval the runtime or the project's
+effective instructions demand. It runs only the approved checks, and
+only where the project's effective rules allow the run: under this
+integration's operator rule no composed agent executes Bazel,
+Gazelle, format, lint, tests, or any wrapper or Make target that
+invokes them, and in agent-kit the user owns all validation, so there
+the validator proposes the exact commands and interprets
+user-provided results only. It never reads or changes `.env` files
+(`.env.example` is safe to read), adds no declaration schema or
+runner, makes no edits, and returns to maestro one verdict per check
+— pass, fail, or not-checked, with the exact command, exit status,
+and cited evidence, plus functional traceability to the acceptance
+criteria — never a readiness claim; a check that is a human judgment
+is reported as supported, uncertain, or not-tested instead, and a
+finding is attributed to the change only with evidence (otherwise
+undetermined — known debt cuts neither way). Maestro owns the fixes.
 
 maestro's own grants pair `context-task` — the single initial brief
-skill — with the eight product-management skills
-(`competitive-brief`, `metrics-review`, `product-brainstorming`,
-`roadmap-update`, `sprint-planning`, `stakeholder-update`,
-`synthesize-research`, `write-spec`): per-task working tools,
-applied only when the user's request and the reconciled task call
-for one, never speculatively and never part of the brief itself.
-They are adapted from the upstream
-anthropics/knowledge-work-plugins "product-management" plugin,
-v1.2.0, Apache-2.0, pinned at commit
-f25a35d97b8f776bae5361a19172c4d23b7694d6 — each directory carries
-an Apache-2.0 notice in its own LICENSE, the upstream slash-command
-usage is replaced with by-name invocation, and the upstream
-connectors link is replaced with an in-file, tool-agnostic note
-(see [skills/README.md](../skills/README.md)). Their outputs are
-drafts for the user's review, never commitments made on the user's
-behalf; they never mutate or message external systems, even when a
-tool for an external service is connected in the running host; and
-they bundle no MCP server and no command — this kit pre-configures
-no MCP servers, so an external connector is never connected
-automatically, and a `~~category` placeholder with no granted tool
-means the user supplies that context.
-The same allowlist carries `commit-pr`, the kit-authored
+skill — with `commit-pr`, the kit-authored
 task-scoped Git and pull-request workflow skill — the per-task
 flow applied only on the user's explicit request, its steps
 spanning the task: the branch may be created from an agreed base
 before implementation begins, while the commit follows review
 and push and pull request follow completion.
-It is neither a brief skill (context-task keeps that role alone)
-nor a drafts-only working tool like the eight: it routes an
+It is not a brief skill (context-task keeps that role alone): it
+routes an
 execution flow — review, stage, commit, push, PR — and grants
 nothing, because every generated agent here carries an ask-gated
 shell: each Git/PR call runs under the run's effective rules,
@@ -193,11 +182,8 @@ where its precedence actually allows the allowlist, and validation
 belongs to the user everywhere. The operator-facing runbook is
 [commit-pr-runbook.md](commit-pr-runbook.md).
 
-Agents are written to `<global root>/agents/<id>.md`. The eighteen
-starter skills (`context-task`, `competitive-brief`, `metrics-review`,
-`product-brainstorming`, `roadmap-update`, `sprint-planning`,
-`stakeholder-update`, `synthesize-research`, `write-spec`, `commit-pr`,
-`react`,
+Agents are written to `<global root>/agents/<id>.md`. The ten
+starter skills (`context-task`, `commit-pr`, `react`,
 `python`, `go`, `web-research`, `docs-research`, `papers-research`,
 `project-docs`, `no-ai-slop`) are copied
 file-by-file from `skills/<id>/` in the kit into `<global
@@ -237,11 +223,22 @@ than the builder that references it fails the install loudly.
 orchestra install opencode --global
 orchestra install opencode --global --kit /path/to/kit
 orchestra install opencode --global --dry-run
+orchestra install opencode --global --skills all
 ```
 
 Until you package the CLI locally, the same commands run in source
 form from a kit checkout: `go run ./cmd/agentsync install opencode
---global [--kit path] [--dry-run]`.
+--global [--kit path] [--dry-run] [--skills selection]`.
+
+`--skills` selects the starter skills explicitly (`all`, `none`, or a
+comma-separated list of ids) and is parsed before any saved selection
+is read. A selection saved by an older kit that names a starter skill
+retired from the catalog refuses the no-flag install and
+`models opencode` alike; the recovery is a rerun with an explicit
+choice — `--skills all`, for example — previewed first with
+`--dry-run`. The model prompts for new agents (below) are unchanged.
+The full selection contract is
+[cli/features/install.md](cli/features/install.md).
 
 `--global` is required — it is the only supported scope, stated
 explicitly so a future project-scoped mode is never assumed. `--kit`
@@ -312,10 +309,14 @@ below); the role body is appended as-is, followed by a short, fixed
 "Boundaries enforced by this agent file" section that states the
 permissions are binding and win over anything more ambitious in the
 role text above them. The kit's `AGENTS.base.md` is deliberately not
-composed into the body: its verification section tells the agent to
-run Make targets, which no composed agent here may run — the
+composed into the body: its verification section now delegates
+post-implementation validation to the validator and allows a check to
+run only where the project's effective rules permit — an allowance
+this integration's operator rule supersedes outright, since here no
+composed agent executes validation at all — and the
 no-shell `ranger` and `designer`, and the `builder` whose
-approval-gated shell is filesystem-only and never verification.
+approval-gated shell is filesystem-only and never verification,
+compose no checks either way.
 
 `permissions` is emitted as an **ordered list** of
 `{ "action": ..., "resource": ..., "effect": "allow" | "ask" | "deny" }`
@@ -340,10 +341,7 @@ denied in the end — is fixed as follows:
   separately required, never set by this global-only installer — so
   the allow applies once you enable the flag yourself, and no claim
   is made here about any current session. Skill allowlist
-  `context-task`, the eight product-management skills
-  (`competitive-brief`, `metrics-review`, `product-brainstorming`,
-  `roadmap-update`, `sprint-planning`, `stakeholder-update`,
-  `synthesize-research`, `write-spec`), and `commit-pr`, subagent allowlist `ranger,
+  `context-task` and `commit-pr`, subagent allowlist `ranger,
   designer, builder, scout, validator`.
 - **ranger**, **designer** (subagents): same read/glob/grep grant;
   `edit` deny, `shell` deny, no skills, no subagent delegation, no
@@ -470,8 +468,11 @@ move the file aside yourself before installing.
 **If a starter skill directory already exists, it is preserved
 untouched.** The installer never reads, compares, or overwrites an
 existing skill's contents — only a missing starter skill is created,
-and the rule covers all eighteen starter skills, `project-docs` and
-`no-ai-slop` included.
+and the rule covers all ten starter skills, `project-docs` and
+`no-ai-slop` included. A skill directory the catalog no longer names —
+one left by an older kit — is likewise never read or removed by this
+command; the generated agents stop granting it, which narrows what
+this kit writes, not a runtime revocation of files already on disk.
 Each preserved skill is announced in the plan and as a warning; a
 symbolic link, a regular file, or any other non-directory entry at a
 starter skill path refuses the run instead.

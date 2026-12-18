@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"agentkit/internal/installmanifest"
+	"agentkit/internal/skillselection"
 )
 
-// fixedClock makes backup and temp names deterministic in tests.
 func fixedClock() time.Time {
 	return time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 }
@@ -41,7 +41,6 @@ const fixtureBase = `# AGENTS.base.md
 Base instructions MARKER-BASE. Verification: run "make changed" and report.
 `
 
-// fixtureRoleBody is the role markdown body used for every fixture role.
 func fixtureRoleBody(id string) string {
 	return "# " + strings.ToUpper(id[:1]) + id[1:] + "\n\nRole body MARKER-ROLE-" + id + ".\n"
 }
@@ -68,12 +67,8 @@ var fixtureRoles = []struct {
 	{RoleValidator, "strong", "[read, search, shell]"},
 }
 
-// fixtureSkills are the starter skill IDs written into the fixture kit.
 var fixtureSkills = starterSkills
 
-// writeKitFixture writes a complete, kit.Validate-clean fixture kit into
-// dir. roleSkills overrides the frontmatter skills of one or more roles
-// (nil entries default to none; maestro defaults to context-task).
 func writeKitFixture(t *testing.T, dir string, roleSkills map[string][]string) string {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -103,19 +98,12 @@ func writeKitFixture(t *testing.T, dir string, roleSkills map[string][]string) s
 	return dir
 }
 
-// writeExtraSkill adds a valid kit skill outside the starter set, for
-// unknown-grant tests.
 func writeExtraSkill(t *testing.T, kitRoot string) {
 	t.Helper()
 	content := "---\nname: extra\ndescription: A kit skill this installer does not map.\n---\n\nSkill body MARKER-SKILL-extra.\n"
 	writeFileT(t, filepath.Join(kitRoot, "skills", "extra", "SKILL.md"), content, 0o644)
 }
 
-// writeNestedProjectDocs adds the shape a real user-supplied project-docs
-// skill has — nested reference directories holding regular files, at two
-// depths and with distinct modes — to the kit fixture's project-docs
-// skill, so copy tests can observe that bytes, modes, and relative paths
-// survive the install.
 func writeNestedProjectDocs(t *testing.T, kitRoot string) {
 	t.Helper()
 	base := filepath.Join(kitRoot, "skills", SkillProjectDocs)
@@ -124,8 +112,6 @@ func writeNestedProjectDocs(t *testing.T, kitRoot string) {
 	writeFileT(t, filepath.Join(base, "references", "agents", "roles.md"), "Deep nested reference MARKER-NEST-ROLES.\n", 0o640)
 }
 
-// validModels returns a complete, distinct model choice for every fixed
-// agent so tests can assert the right model lands in the right file.
 func validModels() map[string]string {
 	models := map[string]string{}
 	for _, spec := range fixedRoles {
@@ -134,19 +120,22 @@ func validModels() map[string]string {
 	return models
 }
 
-func runInstall(t *testing.T, kitRoot, globalRoot string, dryRun bool, hook func(string) error) (*Result, error) {
+func runInstall(t *testing.T, kitRoot, globalRoot string, dryRun bool, hook func(string) error, sel ...*skillselection.Selection) (*Result, error) {
 	t.Helper()
-	return Run(Options{
+	opts := Options{
 		KitRoot:    kitRoot,
 		GlobalRoot: globalRoot,
 		DryRun:     dryRun,
 		Models:     validModels(),
 		Now:        fixedClock,
 		Hook:       hook,
-	})
+	}
+	if len(sel) > 0 {
+		opts.Skills = sel[0]
+	}
+	return Run(opts)
 }
 
-// failedAt returns a hook that fails once the named stage is reached.
 func failedAt(stage string) func(string) error {
 	return func(s string) error {
 		if s == stage {
@@ -156,10 +145,6 @@ func failedAt(stage string) func(string) error {
 	}
 }
 
-// describeInstallErr renders an installer error with its full details, so
-// a failed *RefusedError assertion fails loudly with the real diagnostics
-// instead of panicking: an invalid kit lists its problems, a refusal its
-// reasons.
 func describeInstallErr(err error) string {
 	switch e := err.(type) {
 	case *KitInvalidError:
@@ -175,7 +160,6 @@ func describeInstallErr(err error) string {
 	}
 }
 
-// maestroPlan returns the maestro row of a result's plan.
 func maestroPlan(t *testing.T, res *Result) *AgentPlan {
 	t.Helper()
 	for _, a := range res.Plan.Agents {
@@ -187,18 +171,8 @@ func maestroPlan(t *testing.T, res *Result) *AgentPlan {
 	return nil
 }
 
-// oldMaestro is a stand-in for a pre-existing, hand-written global
-// maestro file: valid frontmatter shape including a valid model line
-// (the one field an install preserves), different content and mode
-// from anything the installer generates.
 const oldMaestro = "---\ndescription: An old hand-written maestro.\nmode: primary\nmodel: provider/m-old-maestro\n---\n\nOld body MARKER-OLD-MAESTRO.\n"
 
-// oldAgentFile is a stand-in for a pre-existing, hand-written global
-// agent file for any fixed role: valid frontmatter shape including a
-// valid model line (the one field an install preserves), different
-// content from anything the installer generates for that role. Every
-// fixed role, the researcher included, plans such a file as the
-// standard backup-first replacement.
 func oldAgentFile(id string) string {
 	mode := ModeSubagent
 	if id == RoleMaestro {
@@ -207,10 +181,6 @@ func oldAgentFile(id string) string {
 	return fmt.Sprintf("---\ndescription: An old hand-written %s.\nmode: %s\nmodel: provider/m-old-%s\n---\n\nOld body MARKER-OLD-%s.\n", id, mode, id, id)
 }
 
-// legacyResearcherFile composes the frozen pre-migration researcher
-// composition under one model choice — the exact bytes an earlier
-// installer version wrote for the former subagent researcher — for
-// migration tests.
 func legacyResearcherFile(t *testing.T, model string) string {
 	t.Helper()
 	content, err := legacyResearcherMarkdown(model)
@@ -254,8 +224,6 @@ func TestInstallHappyPath(t *testing.T) {
 		t.Fatalf("install: %v", err)
 	}
 
-	// Seven agent files, in the fixed order, each with ordered
-	// frontmatter, the role body, and the guardrails.
 	for i, spec := range fixedRoles {
 		if res.Plan.Agents[i].ID != spec.id {
 			t.Errorf("agent %d = %q, want %q", i, res.Plan.Agents[i].ID, spec.id)
@@ -296,13 +264,6 @@ func TestInstallHappyPath(t *testing.T) {
 		}
 	}
 
-	// The researcher carries its independent-global allowances,
-	// asserted as exact OpenCode V2 list entries decoded from the
-	// installed file: broad base deny first, the nested .env read
-	// posture, flat allows for glob/grep/web, an approval-gated
-	// shell, question allow, exactly the three research skills, the
-	// paper workflow's approval-gated edit and external_directory
-	// carve-outs, and subagent still flatly denied.
 	researcher, err := os.ReadFile(filepath.Join(global, "agents", RoleResearcher+".md"))
 	if err != nil {
 		t.Fatal(err)
@@ -354,15 +315,11 @@ func TestInstallHappyPath(t *testing.T) {
 	if got := entriesForAction(perms, "external_directory"); !equalTriples(got, [][3]string{{"external_directory", "*", permAsk}}) {
 		t.Errorf("researcher external_directory rules = %v, want the approval-gated ask", got)
 	}
-	// The researcher is a primary agent, not part of maestro's
-	// delegation tree.
+
 	if front, err := frontmatterBlock(string(researcher)); err != nil || !strings.Contains(front, "mode: "+ModePrimary) {
 		t.Errorf("researcher frontmatter is not mode %s: err=%v", ModePrimary, err)
 	}
 
-	// The scout carries its own zero-skill allowances: web allow,
-	// approval-gated shell, question deny, and no grants anywhere
-	// else.
 	scout, err := os.ReadFile(filepath.Join(global, "agents", RoleScout+".md"))
 	if err != nil {
 		t.Fatal(err)
@@ -388,8 +345,6 @@ func TestInstallHappyPath(t *testing.T) {
 		t.Errorf("scout frontmatter is not mode %s: err=%v", ModeSubagent, err)
 	}
 
-	// The validator carries its own allowances: an approval-gated
-	// shell and nothing else — no web, no edit, no grants anywhere.
 	validator, err := os.ReadFile(filepath.Join(global, "agents", RoleValidator+".md"))
 	if err != nil {
 		t.Fatal(err)
@@ -415,7 +370,6 @@ func TestInstallHappyPath(t *testing.T) {
 		t.Errorf("validator frontmatter is not mode %s: err=%v", ModeSubagent, err)
 	}
 
-	// Eighteen starter skills copied verbatim from the kit.
 	for _, id := range starterSkills {
 		data, err := os.ReadFile(filepath.Join(global, "skills", id, "SKILL.md"))
 		if err != nil {
@@ -426,7 +380,6 @@ func TestInstallHappyPath(t *testing.T) {
 		}
 	}
 
-	// A fresh global config with default_agent maestro.
 	cfgData, err := os.ReadFile(filepath.Join(global, "opencode.json"))
 	if err != nil {
 		t.Fatalf("config: %v", err)
@@ -451,13 +404,6 @@ func TestPreflightFailsCleanlyOnExistingSetup(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
 
-	// A pre-existing omo-slim style setup. The refusable parts still
-	// fail the whole run: a global config that defines agents inline
-	// (including our maestro ID) and enables a plugin, and a legacy V1
-	// agent file. An existing V2 agent file (ranger) and an existing
-	// starter skill directory are no longer conflicts — they plan a
-	// backup-first replace and a preserve — but the run is still
-	// refused as a whole and writes nothing.
 	writeFileT(t, filepath.Join(global, "opencode.json"),
 		`{"plugin": {"oh-my-opencode-slim": true}, "agents": {"maestro": {"model": "m"}, "fast": {"model": "f"}}}`, 0o644)
 	writeFileT(t, filepath.Join(global, "agents", RoleRanger+".md"), oldAgentFile(RoleRanger), 0o644)
@@ -482,10 +428,7 @@ func TestPreflightFailsCleanlyOnExistingSetup(t *testing.T) {
 			t.Errorf("refusal missing %q:\n%s", want, reasons)
 		}
 	}
-	// The replaceable V2 agent file and the preservable skill must
-	// not be reported as conflicts. The legacy V1 message legitimately
-	// contains the words "global agent file already exists", so the
-	// check is on the specific paths and on stale overwrite wording.
+
 	rangerPath := filepath.Join(global, "agents", RoleRanger+".md")
 	skillDir := filepath.Join(global, "skills", SkillContextTask)
 	if strings.Contains(reasons, rangerPath) {
@@ -502,7 +445,7 @@ func TestPreflightFailsCleanlyOnExistingSetup(t *testing.T) {
 			t.Errorf("refusal is not actionable (missing %q):\n%s", want, reasons)
 		}
 	}
-	// Nothing was written or modified: the global state is byte-identical.
+
 	if after := allPaths(t, global); !reflect.DeepEqual(before, after) {
 		t.Errorf("global state changed:\nbefore=%v\nafter=%v", before, after)
 	}
@@ -536,7 +479,7 @@ func TestSecondInstallOverIdenticalStateIsFullNoOp(t *testing.T) {
 
 	// The same kit with the same seven model choices regenerates
 	// byte-identical agent files, so a second install is a true no-op
-	// everywhere: seven AgentNone agents, eighteen preserved skills, and an
+	// everywhere: seven AgentNone agents, ten preserved skills, and an
 	// already-maestro config left untouched.
 	res, err := runInstall(t, kit, global, false, nil)
 	if err != nil {
@@ -579,9 +522,6 @@ func TestExistingMaestroIdenticalIsNoOp(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
 
-	// Compose once (dry-run) to learn the exact generated maestro
-	// content, then pre-install exactly that as the existing global
-	// file, with a mode a fresh install would never write.
 	dry, err := runInstall(t, kit, global, true, nil)
 	if err != nil {
 		t.Fatalf("dry-run: %v", err)
@@ -596,7 +536,7 @@ func TestExistingMaestroIdenticalIsNoOp(t *testing.T) {
 	if got := maestroPlan(t, res).Action; got != AgentNone {
 		t.Errorf("maestro action = %v, want AgentNone", got)
 	}
-	// The existing file is untouched: same bytes, same mode.
+
 	data, err := os.ReadFile(agentPath)
 	if err != nil || string(data) != maestroPlan(t, res).Content {
 		t.Errorf("identical maestro was rewritten: err=%v", err)
@@ -605,8 +545,7 @@ func TestExistingMaestroIdenticalIsNoOp(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("identical maestro mode = %v err=%v, want the untouched original 0600", info, err)
 	}
-	// A no-op takes no backup and reports neither a write nor a
-	// replacement for maestro.
+
 	if len(res.AgentBackupPaths) != 0 || len(res.Replaced) != 0 {
 		t.Errorf("no-op took backups or reported a replacement: %v %v", res.AgentBackupPaths, res.Replaced)
 	}
@@ -619,7 +558,7 @@ func TestExistingMaestroIdenticalIsNoOp(t *testing.T) {
 	if !strings.Contains(res.Plan.Describe(), "no-op") {
 		t.Error("plan does not mark the identical maestro as a no-op")
 	}
-	// The other six agents and everything else installed normally.
+
 	for _, spec := range fixedRoles {
 		if spec.id == RoleMaestro {
 			continue
@@ -643,8 +582,7 @@ func TestExistingDifferentMaestroReplacedWithExactBackup(t *testing.T) {
 	if got := maestroPlan(t, res).Action; got != AgentReplace {
 		t.Errorf("maestro action = %v, want AgentReplace", got)
 	}
-	// The target now holds the generated content, keeping the original
-	// mode, and no longer the old body.
+
 	data, err := os.ReadFile(agentPath)
 	if err != nil {
 		t.Fatal(err)
@@ -659,8 +597,7 @@ func TestExistingDifferentMaestroReplacedWithExactBackup(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("replaced maestro mode = %v err=%v, want the original 0600", info, err)
 	}
-	// A unique backup holds the exact original bytes with the original
-	// mode.
+
 	wantBackup := agentPath + ".agentsync.backup." + fixtureStamp + ".1"
 	if len(res.AgentBackupPaths) != 1 || res.AgentBackupPaths[0] != wantBackup {
 		t.Errorf("AgentBackupPaths = %v, want [%s]", res.AgentBackupPaths, wantBackup)
@@ -673,14 +610,14 @@ func TestExistingDifferentMaestroReplacedWithExactBackup(t *testing.T) {
 	if err != nil || bInfo.Mode().Perm() != 0o600 {
 		t.Errorf("backup mode = %v err=%v, want the original 0600", bInfo, err)
 	}
-	// The replacement is reported distinctly from created files.
+
 	if len(res.Replaced) != 1 || res.Replaced[0] != agentPath {
 		t.Errorf("Replaced = %v, want [%s]", res.Replaced, agentPath)
 	}
 	if hasString(res.Written, agentPath) {
 		t.Error("replaced maestro is listed in Written")
 	}
-	// The other six agents installed normally.
+
 	for _, spec := range fixedRoles {
 		if spec.id == RoleMaestro {
 			continue
@@ -689,7 +626,7 @@ func TestExistingDifferentMaestroReplacedWithExactBackup(t *testing.T) {
 			t.Errorf("agent %s not installed: %v", spec.id, err)
 		}
 	}
-	// The plan announced the replacement and its backup.
+
 	desc := res.Plan.Describe()
 	if !strings.Contains(desc, "replace") || !strings.Contains(desc, filepath.ToSlash(filepath.Join("agents", RoleMaestro+".md"))+".agentsync.backup."+fixtureStamp+".1") {
 		t.Errorf("plan does not show the maestro replacement and backup:\n%s", desc)
@@ -700,10 +637,6 @@ func TestExistingHandwrittenAgentsAllReplacedWithExactBackups(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
 
-	// A hand-written file for every role the blanket replace policy
-	// covers, each with its own distinct body and mode — the
-	// researcher included: a hand-written researcher file is replaced
-	// like any other different, valid-model file.
 	modes := map[string]os.FileMode{
 		RoleMaestro:    0o600,
 		RoleRanger:     0o644,
@@ -722,9 +655,7 @@ func TestExistingHandwrittenAgentsAllReplacedWithExactBackups(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install over hand-written agents: %v\n%s", err, describeInstallErr(err))
 	}
-	// Every hand-written agent was planned and reported as a
-	// replacement, in the fixed order, each with its own unique backup
-	// kept.
+
 	for _, a := range res.Plan.Agents {
 		if a.Action != AgentReplace {
 			t.Errorf("agent %s action = %v, want AgentReplace", a.ID, a.Action)
@@ -746,8 +677,7 @@ func TestExistingHandwrittenAgentsAllReplacedWithExactBackups(t *testing.T) {
 		if hasString(res.Written, path) {
 			t.Errorf("replaced agent %s is listed in Written", id)
 		}
-		// The target holds the generated content with the original
-		// mode; the backup holds the exact original bytes and mode.
+
 		data, err := os.ReadFile(path)
 		if err != nil || !strings.Contains(string(data), "MARKER-ROLE-"+id) || strings.Contains(string(data), "MARKER-OLD-") {
 			t.Errorf("agent %s not replaced with the generated content: err=%v", id, err)
@@ -765,7 +695,7 @@ func TestExistingHandwrittenAgentsAllReplacedWithExactBackups(t *testing.T) {
 			t.Errorf("backup of %s mode = %v err=%v, want the original %v", id, bInfo, err, modes[id])
 		}
 	}
-	// The plan announced every replacement and its backup.
+
 	desc := res.Plan.Describe()
 	for _, id := range handwritten {
 		want := filepath.ToSlash(filepath.Join("agents", id+".md")) + ".agentsync.backup." + fixtureStamp + ".1"
@@ -775,7 +705,6 @@ func TestExistingHandwrittenAgentsAllReplacedWithExactBackups(t *testing.T) {
 	}
 }
 
-// planFor returns one agent's row of a result's plan.
 func planFor(t *testing.T, res *Result, id string) *AgentPlan {
 	t.Helper()
 	for _, a := range res.Plan.Agents {
@@ -810,9 +739,7 @@ func TestResearcherLegacyCompositionMigratedWithBackupAndWarning(t *testing.T) {
 	if plan.Action != AgentReplace {
 		t.Fatalf("researcher action = %v, want AgentReplace", plan.Action)
 	}
-	// The migration is the standing replace: one replacement, one
-	// unique backup holding the exact legacy bytes and mode, the
-	// original mode preserved on the new file.
+
 	if len(res.Replaced) != 1 || res.Replaced[0] != researcherPath {
 		t.Fatalf("Replaced = %v, want exactly the researcher", res.Replaced)
 	}
@@ -828,10 +755,7 @@ func TestResearcherLegacyCompositionMigratedWithBackupAndWarning(t *testing.T) {
 	if err != nil || bInfo.Mode().Perm() != 0o640 {
 		t.Errorf("backup mode = %v err=%v, want the original 0640", bInfo, err)
 	}
-	// The new file is the independent global researcher composed under
-	// the model line already in the legacy file — the one field an
-	// install preserves; the run's explicit choice for new agents is
-	// never consulted — with the migration announced as a warning.
+
 	data, err := os.ReadFile(researcherPath)
 	if err != nil || string(data) != plan.Content {
 		t.Fatalf("migrated researcher does not hold the new composition: err=%v", err)
@@ -856,7 +780,7 @@ func TestResearcherLegacyCompositionMigratedWithBackupAndWarning(t *testing.T) {
 	if !hasString(res.Plan.Warnings, "former subagent researcher") || !hasString(res.Plan.Warnings, researcherPath) {
 		t.Errorf("warnings = %v, want the migration notice naming the file", res.Plan.Warnings)
 	}
-	// Every other agent installed normally.
+
 	for _, spec := range fixedRoles {
 		if spec.id == RoleResearcher {
 			continue
@@ -880,14 +804,6 @@ func TestResearcherLegacyCompositionMigratedWithBackupAndWarning(t *testing.T) {
 	}
 }
 
-// TestResearcherWithoutValidModelRefusesFailClosed covers the
-// fail-closed side that still stands for the researcher: a differing
-// researcher file whose frontmatter cannot yield a valid model line —
-// a legacy shape with a missing or bogus one — refuses the run at the
-// read-only inspection, rather than let an install overwrite an
-// existing agent's model. A differing researcher file WITH a valid
-// model line is never refused on provenance; see
-// TestHandwrittenResearcherReplacedWithExactBackup below.
 func TestResearcherWithoutValidModelRefusesFailClosed(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	legacy := legacyResearcherFile(t, "provider/m-legacyresearcher")
@@ -953,8 +869,6 @@ func TestHandwrittenResearcherReplacedWithExactBackup(t *testing.T) {
 		writeFileT(t, researcherPath, tc.before, 0o600)
 		before := allPaths(t, global)
 
-		// The dry-run plans the backup-first replace and writes
-		// nothing.
 		res, err := runInstall(t, kit, global, true, nil)
 		if err != nil {
 			t.Fatalf("%s: dry-run: %v\n%s", tc.name, err, describeInstallErr(err))
@@ -973,9 +887,6 @@ func TestHandwrittenResearcherReplacedWithExactBackup(t *testing.T) {
 			t.Errorf("%s: dry-run touched the researcher file: err=%v", tc.name, err)
 		}
 
-		// The real install replaces it: an exact backup of the
-		// original bytes and mode, the file's own model line
-		// preserved, and the researcher composed as a primary agent.
 		res, err = runInstall(t, kit, global, false, nil)
 		if err != nil {
 			t.Fatalf("%s: install: %v\n%s", tc.name, err, describeInstallErr(err))
@@ -1023,7 +934,7 @@ func TestHandwrittenResearcherReplacedWithExactBackup(t *testing.T) {
 		if hasString(res.Plan.Warnings, "former subagent researcher") {
 			t.Errorf("%s: warnings = %v, a hand-written or hand-edited researcher must not emit the migration notice", tc.name, res.Plan.Warnings)
 		}
-		// The other six agents installed normally.
+
 		for _, spec := range fixedRoles {
 			if spec.id == RoleResearcher {
 				continue
@@ -1035,13 +946,6 @@ func TestHandwrittenResearcherReplacedWithExactBackup(t *testing.T) {
 	}
 }
 
-// TestResearcherCurrentTemplateDifferentModelIsTrueNoOp pins the
-// model-preservation policy for a researcher file holding this kit's
-// current composition under a different model line.
-// The run composes under the file's own model, so the file is
-// byte-identical to the composition — a true no-op, no backup, no
-// migration notice — and the run's explicit choice for new agents is
-// never consulted for it.
 func TestResearcherCurrentTemplateDifferentModelIsTrueNoOp(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
@@ -1079,8 +983,7 @@ func TestResearcherCurrentTemplateDifferentModelIsTrueNoOp(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("researcher mode = %v err=%v, want the untouched 0600", info, err)
 	}
-	// The other six agents are new and install normally under the
-	// run's explicit choices.
+
 	for _, spec := range fixedRoles {
 		if spec.id == RoleResearcher {
 			continue
@@ -1091,10 +994,6 @@ func TestResearcherCurrentTemplateDifferentModelIsTrueNoOp(t *testing.T) {
 	}
 }
 
-// TestDryRunPlansResearcherMigrationWithoutWriting pins the dry-run
-// side of the migration: the legacy file is recognized and planned as
-// the standard replace with its migration warning, and nothing is
-// written or backed up.
 func TestDryRunPlansResearcherMigrationWithoutWriting(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
@@ -1128,10 +1027,6 @@ func TestDryRunPlansResearcherMigrationWithoutWriting(t *testing.T) {
 	}
 }
 
-// TestResearcherMigrationRollbackRestoresLegacyFile pins the rollback
-// side of the migration: when a later write fails, the migrated
-// researcher is restored to its exact legacy bytes and mode, and the
-// backup is removed.
 func TestResearcherMigrationRollbackRestoresLegacyFile(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
@@ -1144,11 +1039,7 @@ func TestResearcherMigrationRollbackRestoresLegacyFile(t *testing.T) {
 	if err == nil {
 		t.Fatal("injected skill failure: want error")
 	}
-	// Only the legacy researcher pre-existed — the migration's one
-	// replacement; the other six agents were fresh creates of this
-	// run, which the rollback removes as this run's own files. The
-	// rollback therefore restored exactly the one replaced agent, the
-	// legacy researcher, and removed its backup.
+
 	if !strings.Contains(err.Error(), "rolled back") || !strings.Contains(err.Error(), "the replaced global agent file "+researcherPath+" was restored to its original content and the backup was removed") {
 		t.Errorf("error does not summarize the researcher restore: %v", err)
 	}
@@ -1169,9 +1060,6 @@ func TestResearcherMigrationRollbackRestoresLegacyFile(t *testing.T) {
 	}
 }
 
-// TestResearcherMayReferenceGrantedSkills mirrors the builder variant:
-// the researcher's closed skill set is exactly the three research
-// skills, and referencing them in the kit is fine.
 func TestResearcherMayReferenceGrantedSkills(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), map[string][]string{
 		RoleResearcher: {SkillWebResearch, SkillDocsResearch, SkillPapersResearch},
@@ -1210,13 +1098,6 @@ func TestMixedChangedAndUnchangedAgentsReplaceOnlyChanged(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
 
-	// Pre-install exactly what this run would generate for every
-	// agent, then change only ranger: a hand-written file (blanket
-	// replace). The researcher instead keeps this kit's current
-	// composition under a DIFFERENT model line — the run composes
-	// under the file's own model, so that file is byte-identical to
-	// the composition and stays a no-op even though the run chose a
-	// different model for new agents.
 	dry, err := runInstall(t, kit, global, true, nil)
 	if err != nil {
 		t.Fatalf("dry-run: %v", err)
@@ -1251,8 +1132,7 @@ func TestMixedChangedAndUnchangedAgentsReplaceOnlyChanged(t *testing.T) {
 	if byAction[RoleRanger] != AgentReplace {
 		t.Errorf("changed agent %s action = %v, want AgentReplace", RoleRanger, byAction[RoleRanger])
 	}
-	// Only the changed file was replaced, with its own backup; the
-	// identical six stay untouched in bytes and mode.
+
 	if len(res.Replaced) != 1 || res.Replaced[0] != rangerPath {
 		t.Errorf("Replaced = %v, want exactly [%s]", res.Replaced, rangerPath)
 	}
@@ -1281,14 +1161,11 @@ func TestMixedChangedAndUnchangedAgentsReplaceOnlyChanged(t *testing.T) {
 			t.Errorf("identical agent %s mode = %v err=%v, want the untouched %v", id, info, err, want.mode)
 		}
 	}
-	// The researcher keeps its own model line even though the run
-	// chose a different one for new agents.
+
 	if data, err := os.ReadFile(researcherPath); err != nil || !strings.Contains(string(data), "model: provider2/m2-researcher") {
 		t.Errorf("the researcher's own model line was not preserved: err=%v", err)
 	}
-	// The replaced ranger holds the generated content composed under
-	// the ranger file's own model — the one field an install
-	// preserves.
+
 	data, err := os.ReadFile(rangerPath)
 	if err != nil || !strings.Contains(string(data), "MARKER-ROLE-"+RoleRanger) || strings.Contains(string(data), "MARKER-OLD-"+RoleRanger) {
 		t.Errorf("changed agent %s not replaced with the generated content: err=%v", RoleRanger, err)
@@ -1296,7 +1173,7 @@ func TestMixedChangedAndUnchangedAgentsReplaceOnlyChanged(t *testing.T) {
 	if !strings.Contains(string(data), "model: provider/m-old-ranger") {
 		t.Error("the replaced ranger does not keep its own file's model")
 	}
-	// The replaced ranger has its own backup holding its original.
+
 	wantBackup := rangerPath + ".agentsync.backup." + fixtureStamp + ".1"
 	backup, err := os.ReadFile(wantBackup)
 	if err != nil || string(backup) != originals[RoleRanger] {
@@ -1308,11 +1185,6 @@ func TestMixedChangedAndUnchangedAgentsReplaceOnlyChanged(t *testing.T) {
 	}
 }
 
-// TestExistingAgentModelIsTheOnlyPreservedField pins the core
-// model-preservation rule on a blanket-replace agent: a hand-edited
-// maestro file keeps its own model line through the replacement,
-// while every other field is freshly composed. The run's explicit
-// choice for maestro is never consulted for the existing file.
 func TestExistingAgentModelIsTheOnlyPreservedField(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
@@ -1341,8 +1213,7 @@ func TestExistingAgentModelIsTheOnlyPreservedField(t *testing.T) {
 	if err != nil || string(data) != plan.Content {
 		t.Fatalf("replaced maestro does not hold the composed content: err=%v", err)
 	}
-	// The replaced file keeps the file's own model and gains the
-	// fresh role body; the run's choice never lands in it.
+
 	if !strings.Contains(string(data), "model: provider/m-old-maestro") {
 		t.Error("replaced maestro does not keep its own file's model")
 	}
@@ -1355,7 +1226,7 @@ func TestExistingAgentModelIsTheOnlyPreservedField(t *testing.T) {
 	if !strings.Contains(string(data), "MARKER-ROLE-"+RoleMaestro) {
 		t.Error("replaced maestro does not hold the fresh role body")
 	}
-	// The backup holds the exact seeded bytes.
+
 	wantBackup := agentPath + ".agentsync.backup." + fixtureStamp + ".1"
 	backup, err := os.ReadFile(wantBackup)
 	if err != nil || string(backup) != seeded {
@@ -1363,17 +1234,9 @@ func TestExistingAgentModelIsTheOnlyPreservedField(t *testing.T) {
 	}
 }
 
-// TestNewAgentsRequireExplicitModelChoices covers the explicit-choice
-// rule for exactly the agents a run creates fresh: a fresh install
-// with no choices refuses once per fixed agent, an invalid choice
-// refuses naming just that agent, an installed tree needs no choices
-// at all (the non-interactive rerun), and one removed agent refuses
-// for exactly its own missing choice.
 func TestNewAgentsRequireExplicitModelChoices(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 
-	// Fresh root, no choices at all: every fixed agent is new, so
-	// every one refuses.
 	global := t.TempDir()
 	_, err := Run(Options{KitRoot: kit, GlobalRoot: global, Models: nil, Now: fixedClock})
 	if err == nil {
@@ -1392,7 +1255,6 @@ func TestNewAgentsRequireExplicitModelChoices(t *testing.T) {
 		t.Errorf("refused install wrote: %v", got)
 	}
 
-	// One invalid choice: exactly that agent refuses.
 	global = t.TempDir()
 	models := validModels()
 	models[RoleRanger] = "not-a-model-id"
@@ -1405,9 +1267,6 @@ func TestNewAgentsRequireExplicitModelChoices(t *testing.T) {
 		t.Errorf("refusal does not name exactly the invalid choice:\n%s", describeInstallErr(err))
 	}
 
-	// An installed tree needs no choices at all: a Run with NO
-	// Models entries is a full no-op — what makes non-interactive
-	// reruns safe.
 	global = t.TempDir()
 	if _, err := runInstall(t, kit, global, false, nil); err != nil {
 		t.Fatalf("first install: %v", err)
@@ -1425,8 +1284,6 @@ func TestNewAgentsRequireExplicitModelChoices(t *testing.T) {
 		t.Errorf("no-op rerun changed the global state:\nbefore=%v\nafter=%v", before, got)
 	}
 
-	// One agent removed: exactly that new agent refuses for its own
-	// missing choice; the six existing ones never do.
 	if err := os.Remove(filepath.Join(global, "agents", RoleScout+".md")); err != nil {
 		t.Fatal(err)
 	}
@@ -1440,13 +1297,6 @@ func TestNewAgentsRequireExplicitModelChoices(t *testing.T) {
 	}
 }
 
-// TestExistingAgentWithoutValidModelRefusesFailClosed pins the
-// fail-closed rule for blanket-replace agents too: an existing
-// agents/<id>.md whose frontmatter cannot yield a valid model line —
-// no frontmatter, frontmatter that does not parse, a missing model
-// line, or an invalid one — refuses the run naming the file, rather
-// than silently overwriting the existing agent's model with a choice
-// of the run's own. Nothing is written and the file is untouched.
 func TestExistingAgentWithoutValidModelRefusesFailClosed(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 
@@ -1515,7 +1365,6 @@ func TestDryRunShowsMaestroReplacementAndWritesNothing(t *testing.T) {
 		t.Errorf("dry-run touched the existing maestro: err=%v", err)
 	}
 
-	// A byte-identical existing maestro shows as a no-op instead.
 	writeFileT(t, agentPath, maestroPlan(t, res).Content, 0o600)
 	res, err = runInstall(t, kit, global, true, nil)
 	if err != nil {
@@ -1538,8 +1387,7 @@ func TestDryRunOverReplacedAgentsAndPreservedSkillWritesNothing(t *testing.T) {
 	global := t.TempDir()
 	existing := map[string]string{}
 	for _, spec := range fixedRoles {
-		// Every fixed role — the researcher included — is planned as
-		// the standard backup-first replace over a hand-written file.
+
 		content := oldAgentFile(spec.id)
 		existing[spec.id] = content
 		writeFileT(t, filepath.Join(global, "agents", spec.id+".md"), content, 0o600)
@@ -1589,8 +1437,6 @@ func TestDryRunOverReplacedAgentsAndPreservedSkillWritesNothing(t *testing.T) {
 func TestExistingAgentsAndSkillsUnsafeTypesRefused(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 
-	// A symbolic link at any of the seven agent targets refuses without
-	// following it.
 	global := t.TempDir()
 	agentPath := filepath.Join(global, "agents", RoleResearcher+".md")
 	if err := os.MkdirAll(filepath.Dir(agentPath), 0o755); err != nil {
@@ -1616,7 +1462,6 @@ func TestExistingAgentsAndSkillsUnsafeTypesRefused(t *testing.T) {
 		t.Errorf("refused symlink install changed state:\nbefore=%v\nafter=%v", before, got)
 	}
 
-	// A directory at any agent target refuses the same way.
 	global2 := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(global2, "agents", RoleMaestro+".md"), 0o755); err != nil {
 		t.Fatal(err)
@@ -1630,7 +1475,6 @@ func TestExistingAgentsAndSkillsUnsafeTypesRefused(t *testing.T) {
 		t.Errorf("refusal does not name the non-regular agent:\n%s", reasons)
 	}
 
-	// A symbolic link at a starter skill path refuses too.
 	global3 := t.TempDir()
 	skillPath := filepath.Join(global3, "skills", SkillGo)
 	if err := os.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil {
@@ -1648,8 +1492,6 @@ func TestExistingAgentsAndSkillsUnsafeTypesRefused(t *testing.T) {
 		t.Errorf("refusal does not name the symlinked skill:\n%s", reasons)
 	}
 
-	// A regular file where a skill directory belongs refuses as an
-	// ambiguous state.
 	global4 := t.TempDir()
 	writeFileT(t, filepath.Join(global4, "skills", SkillReact), "not a directory", 0o644)
 	_, err = runInstall(t, kit, global4, false, nil)
@@ -1665,10 +1507,7 @@ func TestExistingAgentsAndSkillsUnsafeTypesRefused(t *testing.T) {
 func TestLegacyV1StillRefusesWithReplaceableAgents(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
-	// Existing, different V2 agent files (maestro and ranger) would
-	// be planned as backup-first replacements on their own, but a
-	// legacy V1 agent/maestro.md keeps the whole run refused: nothing
-	// is written, replaced, or backed up.
+
 	maestroPath := filepath.Join(global, "agents", RoleMaestro+".md")
 	rangerPath := filepath.Join(global, "agents", RoleRanger+".md")
 	writeFileT(t, maestroPath, oldAgentFile(RoleMaestro), 0o600)
@@ -1727,9 +1566,6 @@ func TestMaestroDriftBeforeWriteFailsClosed(t *testing.T) {
 	agentPath := filepath.Join(global, "agents", RoleMaestro+".md")
 	writeFileT(t, agentPath, oldMaestro, 0o600)
 
-	// Simulate a concurrent edit between planning and writing: the
-	// hook fires after the plan read the file but before the replace,
-	// and the recheck must fail closed before any backup is taken.
 	drifted := "---\ndescription: Edited meanwhile.\nmode: primary\n---\n\nEdited body.\n"
 	hook := func(stage string) error {
 		if stage == "agent:"+RoleMaestro {
@@ -1744,10 +1580,7 @@ func TestMaestroDriftBeforeWriteFailsClosed(t *testing.T) {
 	if !strings.Contains(err.Error(), "changed since it was read") {
 		t.Errorf("error does not fail closed on drift: %v", err)
 	}
-	// The drifted file is untouched, no backup was taken, and nothing
-	// else was written. The explicit snapshot includes the pre-existing
-	// agents directory, so a leftover backup or any partial write would
-	// show up as an extra entry.
+
 	data, err := os.ReadFile(agentPath)
 	if err != nil || string(data) != drifted {
 		t.Errorf("the drifted file was modified: err=%v", err)
@@ -1764,15 +1597,10 @@ func TestAgentsDirSwappedForSymlinkAfterPlanningFailsClosed(t *testing.T) {
 	agentPath := filepath.Join(global, "agents", RoleMaestro+".md")
 	writeFileT(t, agentPath, oldMaestro, 0o600)
 
-	// An outside tree the swapped symlink points at: a run that wrote
-	// through the symlink would land here, and the test would see it.
 	outside := t.TempDir()
 	victim := filepath.Join(outside, RoleMaestro+".md")
 	writeFileT(t, victim, "outside sentinel MARKER-OUTSIDE-VICTIM.\n", 0o644)
 
-	// After planning read the real file, swap the agents directory for
-	// a symlink to the outside tree; the replace must fail closed
-	// before backing up or renaming anything.
 	hook := func(stage string) error {
 		if stage == "agent:"+RoleMaestro {
 			if err := os.RemoveAll(filepath.Join(global, "agents")); err != nil {
@@ -1791,8 +1619,7 @@ func TestAgentsDirSwappedForSymlinkAfterPlanningFailsClosed(t *testing.T) {
 	if !strings.Contains(err.Error(), "symbolic link") {
 		t.Errorf("error does not fail closed on the symlinked agents dir: %v", err)
 	}
-	// The outside tree is untouched: no backup, no rewrite through the
-	// symlink, and the sentinel still holds its own bytes.
+
 	victimData, err := os.ReadFile(victim)
 	if err != nil || !strings.Contains(string(victimData), "MARKER-OUTSIDE-VICTIM") {
 		t.Errorf("the run wrote through the symlinked agents dir: err=%v", err)
@@ -1808,9 +1635,7 @@ func TestAgentsDirSwappedForSymlinkAfterPlanningFailsClosed(t *testing.T) {
 		}
 		t.Errorf("the outside tree changed through the symlink: %v", names)
 	}
-	// Nothing of the run remains under the global root either: only
-	// the sabotaged symlink this test itself created (WalkDir lists it
-	// without following it).
+
 	if got := allPaths(t, global); !reflect.DeepEqual(got, []string{"agents"}) {
 		t.Errorf("the run wrote into the global root despite the sabotage: %v", got)
 	}
@@ -1822,8 +1647,6 @@ func TestRollbackRestoresReplacedMaestro(t *testing.T) {
 	agentPath := filepath.Join(global, "agents", RoleMaestro+".md")
 	writeFileT(t, agentPath, oldMaestro, 0o600)
 
-	// Failure at a later skill write: the replaced maestro must be
-	// restored byte- and mode-exactly, and the backup removed.
 	_, err := runInstall(t, kit, global, false, failedAt("skill:"+SkillReact))
 	if err == nil {
 		t.Fatal("injected skill failure: want error")
@@ -1839,8 +1662,7 @@ func TestRollbackRestoresReplacedMaestro(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("restored maestro mode = %v err=%v, want 0600", info, err)
 	}
-	// The explicit snapshot includes the pre-existing agents directory,
-	// so a leftover maestro backup or any unrolled-back path shows.
+
 	if got := allPaths(t, global); !reflect.DeepEqual(got, []string{
 		"agents",
 		filepath.ToSlash(filepath.Join("agents", RoleMaestro+".md")),
@@ -1885,11 +1707,6 @@ func TestRollbackRestoresAllReplacedAgentsOnLaterFailure(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
 
-	// Seven different pre-existing agent files, each with its own body
-	// and mode. The researcher holds the kit's frozen former
-	// composition — under the blanket replace policy just another
-	// different, valid-model file — so the rollback also proves a
-	// legacy-composition researcher restores to its exact bytes.
 	originals := map[string]string{}
 	modes := map[string]os.FileMode{
 		RoleMaestro:    0o600,
@@ -1909,9 +1726,6 @@ func TestRollbackRestoresAllReplacedAgentsOnLaterFailure(t *testing.T) {
 		writeFileT(t, filepath.Join(global, "agents", spec.id+".md"), content, modes[spec.id])
 	}
 
-	// Fail at the first skill write: all seven agents were replaced by
-	// then, so the rollback must restore every one of them and remove
-	// every backup.
 	_, err := runInstall(t, kit, global, false, failedAt("skill:"+SkillContextTask))
 	if err == nil {
 		t.Fatal("injected skill failure: want error")
@@ -1939,8 +1753,6 @@ func TestRollbackRestoresAllReplacedAgentsOnLaterFailure(t *testing.T) {
 		t.Errorf("rollback left paths behind: want %v, got %v", want, got)
 	}
 
-	// A failure partway through the agents restores only the ones
-	// already replaced; the rest were never touched.
 	global2 := t.TempDir()
 	originals2 := map[string]string{}
 	for _, spec := range fixedRoles {
@@ -1955,9 +1767,7 @@ func TestRollbackRestoresAllReplacedAgentsOnLaterFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("injected mid-agent failure: want error")
 	}
-	// maestro and ranger were replaced and restored; designer,
-	// builder, researcher, scout, and validator were never written at
-	// all.
+
 	if !strings.Contains(err.Error(), "2 replaced global agent files") {
 		t.Errorf("error does not summarize the two restores: %v", err)
 	}
@@ -2011,8 +1821,7 @@ func TestRollbackFailedRestoreOfOneAgentKeepsItsBackupOnly(t *testing.T) {
 	if err == nil {
 		t.Fatal("injected verification failure: want error")
 	}
-	// The error names the unrestorable ranger and its preserved
-	// backup; maestro restored cleanly, so its backup is gone.
+
 	if !strings.Contains(err.Error(), "rollback incomplete") {
 		t.Errorf("error does not report the incomplete rollback: %v", err)
 	}
@@ -2039,7 +1848,7 @@ func TestRollbackFailedRestoreOfOneAgentKeepsItsBackupOnly(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("restored maestro mode = %v err=%v, want 0600", info, err)
 	}
-	// The created agents and skills still rolled back.
+
 	for _, spec := range fixedRoles {
 		if spec.id == RoleMaestro || spec.id == RoleRanger {
 			continue
@@ -2075,8 +1884,7 @@ func TestRollbackFailedMaestroRestorePreservesBackup(t *testing.T) {
 	if err == nil {
 		t.Fatal("injected verification failure: want error")
 	}
-	// The error names both the unrestorable file and the preserved
-	// backup — a failed restore never deletes the backup.
+
 	wantBackup := agentPath + ".agentsync.backup." + fixtureStamp + ".1"
 	if !strings.Contains(err.Error(), "rollback incomplete") {
 		t.Errorf("error does not report the incomplete rollback: %v", err)
@@ -2091,7 +1899,7 @@ func TestRollbackFailedMaestroRestorePreservesBackup(t *testing.T) {
 	if err != nil || string(backup) != oldMaestro {
 		t.Errorf("the backup holding the original was lost: err=%v", err)
 	}
-	// The other agents and skills still rolled back.
+
 	for _, spec := range fixedRoles {
 		if spec.id == RoleMaestro {
 			continue
@@ -2125,8 +1933,7 @@ func TestBothAgentAndConfigBackupsKeptDistinct(t *testing.T) {
 			t.Errorf("backup %s missing: %v", path, err)
 		}
 	}
-	// The installed state is consistent: maestro rewritten with its
-	// generated body, config default_agent set to maestro.
+
 	data, err := os.ReadFile(agentPath)
 	if err != nil || !strings.Contains(string(data), "MARKER-ROLE-maestro") {
 		t.Errorf("maestro not rewritten: err=%v", err)
@@ -2138,9 +1945,7 @@ func TestBothAgentAndConfigBackupsKeptDistinct(t *testing.T) {
 }
 
 func TestUnknownRoleGrantRefused(t *testing.T) {
-	// designer granting a real kit skill the installer never maps for it
-	// (react is a stack skill, not the design-system skill) must fail
-	// loudly, not be silently dropped or granted.
+
 	kit := writeKitFixture(t, t.TempDir(), map[string][]string{RoleDesigner: {SkillReact}})
 	global := t.TempDir()
 
@@ -2159,7 +1964,6 @@ func TestUnknownRoleGrantRefused(t *testing.T) {
 		t.Errorf("refused install still wrote: %v", got)
 	}
 
-	// A skill entirely outside the starter set fails the same way.
 	kit2 := writeKitFixture(t, t.TempDir(), map[string][]string{RoleMaestro: {SkillContextTask, "extra"}})
 	writeExtraSkill(t, kit2)
 	_, err = runInstall(t, kit2, t.TempDir(), false, nil)
@@ -2174,8 +1978,6 @@ func TestUnknownRoleGrantRefused(t *testing.T) {
 		t.Errorf("unknown skill grant: refusal does not name extra: %v", refused.Reasons)
 	}
 
-	// The researcher's closed skill set: granting a stack skill the
-	// installer never maps for it fails the same way.
 	kit3 := writeKitFixture(t, t.TempDir(), map[string][]string{RoleResearcher: {SkillGo}})
 	_, err = runInstall(t, kit3, t.TempDir(), false, nil)
 	if err == nil {
@@ -2243,9 +2045,6 @@ func TestExistingSkillsPreservedAndMissingSkillsCreated(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
 
-	// Two starter skills already exist as real, hand-written
-	// directories — with contents the kit never ships, so any read,
-	// comparison, or overwrite would show; the other seven are missing.
 	handContext := "---\nname: context-task\ndescription: A hand-written skill the installer must never read or compare.\n---\n\nHand-written MARKER-HAND-CONTEXT.\n"
 	writeFileT(t, filepath.Join(global, "skills", SkillContextTask, "SKILL.md"), handContext, 0o600)
 	handGo := "not even valid frontmatter MARKER-HAND-GO.\n"
@@ -2261,9 +2060,7 @@ func TestExistingSkillsPreservedAndMissingSkillsCreated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install with mixed present/missing skills: %v\n%s", err, describeInstallErr(err))
 	}
-	// The existing skills are preserved byte- and mode-exactly: the
-	// installer never reads, compares, or overwrites their contents,
-	// valid or not.
+
 	for _, tc := range []struct {
 		path, want string
 		mode       os.FileMode
@@ -2287,14 +2084,14 @@ func TestExistingSkillsPreservedAndMissingSkillsCreated(t *testing.T) {
 	if err != nil || string(extra) != "a hand file the kit does not ship" {
 		t.Errorf("a file the kit does not ship was touched inside a preserved skill: err=%v", err)
 	}
-	// The missing skills were created from the kit.
+
 	for _, id := range []string{SkillReact, SkillPython} {
 		data, err := os.ReadFile(filepath.Join(global, "skills", id, "SKILL.md"))
 		if err != nil || !strings.Contains(string(data), "MARKER-SKILL-"+id) {
 			t.Errorf("missing skill %s not created: err=%v", id, err)
 		}
 	}
-	// Preserved skills fire no stage at all; created ones do.
+
 	for _, id := range []string{SkillContextTask, SkillGo} {
 		if hasString(stages, "skill:"+id) {
 			t.Errorf("preserved skill %s fired a write stage", id)
@@ -2305,7 +2102,7 @@ func TestExistingSkillsPreservedAndMissingSkillsCreated(t *testing.T) {
 			t.Errorf("created skill %s never fired a write stage", id)
 		}
 	}
-	// The plan and warnings say so for each preserved skill.
+
 	for _, s := range res.Plan.Skills {
 		wantPreserve := s.ID == SkillContextTask || s.ID == SkillGo
 		if s.Preserve != wantPreserve {
@@ -2321,14 +2118,6 @@ func TestExistingSkillsPreservedAndMissingSkillsCreated(t *testing.T) {
 	}
 }
 
-// TestProjectDocsCopiedWithoutAnyRoleGrant pins the user-supplied
-// project-docs starter skill's contract: the user-supplied
-// project-docs skill is copied into the global skills directory and
-// included in the plan like any starter
-// skill, but no role grants it at runtime — no fixed role spec maps it,
-// no plan row grants it, no installed agent file allows it — and a kit
-// role that references it fails the install loudly instead of being
-// silently granted.
 func TestProjectDocsCopiedWithoutAnyRoleGrant(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
@@ -2338,8 +2127,6 @@ func TestProjectDocsCopiedWithoutAnyRoleGrant(t *testing.T) {
 		t.Fatalf("install: %v\n%s", err, describeInstallErr(err))
 	}
 
-	// The plan includes project-docs as a starter skill row,
-	// a plain create on a fresh install.
 	var skillPlan *SkillPlan
 	for _, s := range res.Plan.Skills {
 		if s.ID == SkillProjectDocs {
@@ -2363,7 +2150,6 @@ func TestProjectDocsCopiedWithoutAnyRoleGrant(t *testing.T) {
 		t.Errorf("plan does not show project-docs:\n%s", res.Plan.Describe())
 	}
 
-	// The kit's skill bytes land in the global skills directory.
 	data, err := os.ReadFile(filepath.Join(global, "skills", SkillProjectDocs, "SKILL.md"))
 	if err != nil {
 		t.Fatalf("project-docs not copied: %v", err)
@@ -2372,8 +2158,6 @@ func TestProjectDocsCopiedWithoutAnyRoleGrant(t *testing.T) {
 		t.Errorf("project-docs copied content mismatch:\n%s", data)
 	}
 
-	// No runtime grant: the closed role mapping, the plan rows, and
-	// every installed agent file all leave project-docs ungranted.
 	for _, spec := range fixedRoles {
 		if contains(spec.grantedSkills, SkillProjectDocs) {
 			t.Errorf("fixed role %s grants project-docs", spec.id)
@@ -2450,9 +2234,6 @@ func TestNoAISlopCopiedGrantedOnlyToBuilder(t *testing.T) {
 		t.Fatalf("install: %v\n%s", err, describeInstallErr(err))
 	}
 
-	// The plan includes no-ai-slop as a starter skill row, a
-	// plain create on a fresh install, listing SKILL.md plus both
-	// auxiliary files with their modes.
 	var skillPlan *SkillPlan
 	for _, s := range res.Plan.Skills {
 		if s.ID == SkillNoAISlop {
@@ -2491,9 +2272,6 @@ func TestNoAISlopCopiedGrantedOnlyToBuilder(t *testing.T) {
 		t.Errorf("plan does not show no-ai-slop:\n%s", res.Plan.Describe())
 	}
 
-	// The skill's bytes land in the global skills directory verbatim:
-	// the fixture's SKILL.md plus both auxiliary files, byte- and
-	// mode-exactly, each reported among the run's written paths.
 	data, err := os.ReadFile(filepath.Join(global, "skills", SkillNoAISlop, "SKILL.md"))
 	if err != nil {
 		t.Fatalf("no-ai-slop not copied: %v", err)
@@ -2516,11 +2294,6 @@ func TestNoAISlopCopiedGrantedOnlyToBuilder(t *testing.T) {
 		}
 	}
 
-	// The builder alone grants it at runtime: the fixed mapping grants
-	// no-ai-slop to the builder and to no other role, the plan rows
-	// match, and every installed agent file matches — the builder's
-	// permission list carries its allow entry, every other agent's
-	// carries none.
 	for _, spec := range fixedRoles {
 		if spec.id == RoleBuilder {
 			if !contains(spec.grantedSkills, SkillNoAISlop) || !contains(spec.allowedRoleSkills, SkillNoAISlop) {
@@ -2566,10 +2339,6 @@ func TestNoAISlopCopiedGrantedOnlyToBuilder(t *testing.T) {
 		}
 	}
 
-	// A pre-existing global no-ai-slop directory gets the safe
-	// existing-skill behavior: preserved untouched, never read,
-	// compared, or overwritten, while the other starter skills still
-	// install.
 	global2 := t.TempDir()
 	hand := "hand-written no-ai-slop MARKER-HAND-NOAI.\n"
 	writeFileT(t, filepath.Join(global2, "skills", SkillNoAISlop, "SKILL.md"), hand, 0o600)
@@ -2622,11 +2391,6 @@ func TestNoAISlopCopiedGrantedOnlyToBuilder(t *testing.T) {
 		}
 	}
 
-	// A kit builder role that references no-ai-slop installs cleanly —
-	// the reference now matches the builder's own grant — while any
-	// other role that references it fails the install loudly: the
-	// closed mapping refuses instead of granting it outside the
-	// builder.
 	kit2 := writeKitFixture(t, t.TempDir(), map[string][]string{
 		RoleBuilder: {SkillReact, SkillPython, SkillGo, SkillNoAISlop},
 	})
@@ -2683,8 +2447,6 @@ func TestProjectDocsNestedReferencesCopied(t *testing.T) {
 		t.Fatalf("install over a nested project-docs skill: %v\n%s", err, describeInstallErr(err))
 	}
 
-	// The plan enumerated the nested files relative to the skill
-	// directory, with each source file's mode.
 	var plan *SkillPlan
 	for _, s := range res.Plan.Skills {
 		if s.ID == SkillProjectDocs {
@@ -2717,9 +2479,6 @@ func TestProjectDocsNestedReferencesCopied(t *testing.T) {
 		}
 	}
 
-	// Every nested file landed under the global skills directory with
-	// its exact bytes and mode, preserving its relative path, and is
-	// reported among the run's written paths.
 	for _, want := range []struct {
 		rel, marker string
 		mode        os.FileMode
@@ -2758,11 +2517,6 @@ func TestProjectDocsNestedReferencesCopied(t *testing.T) {
 	}
 }
 
-// TestKitSkillUnsafeNestedEntriesRefused pins the fail-closed side of the
-// nested enumeration: a symbolic link anywhere in a kit starter skill — a
-// linked file inside a real nested directory, a nested directory that is
-// itself a link, or the skill directory replaced by a link — refuses the
-// whole run, naming the link, without writing anything.
 func TestKitSkillUnsafeNestedEntriesRefused(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	writeNestedProjectDocs(t, kit)
@@ -2812,8 +2566,6 @@ func TestKitSkillUnsafeNestedEntriesRefused(t *testing.T) {
 		t.Errorf("refusal does not name the symlinked nested directory: %v", refused.Reasons)
 	}
 
-	// The kit's skill directory itself replaced by a symbolic link
-	// refuses the same way, before anything under it is read.
 	kit3 := writeKitFixture(t, t.TempDir(), nil)
 	skillDir := filepath.Join(kit3, "skills", SkillGo)
 	if err := os.RemoveAll(skillDir); err != nil {
@@ -2835,11 +2587,6 @@ func TestKitSkillUnsafeNestedEntriesRefused(t *testing.T) {
 	}
 }
 
-// TestKitSkillMDRequiredAtSkillRoot pins the SKILL.md placement contract:
-// the required SKILL.md must sit exactly at the root of the kit's starter
-// skill directory. Kit validation only reads skills/*/SKILL.md, so a
-// skill whose SKILL.md exists only nested deeper stays invisible to it —
-// the installer's own enumeration must refuse.
 func TestKitSkillMDRequiredAtSkillRoot(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	root := filepath.Join(kit, "skills", SkillProjectDocs)
@@ -2894,7 +2641,6 @@ func TestConfigJSONCReplacePreservesAndBacksUp(t *testing.T) {
 		t.Fatalf("install with JSONC config: %v", err)
 	}
 
-	// The file keeps its .jsonc name but holds strict JSON now.
 	data, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatal(err)
@@ -2930,13 +2676,11 @@ func TestConfigJSONCReplacePreservesAndBacksUp(t *testing.T) {
 		t.Errorf("autoupdate = %v, want true", withNumbers["autoupdate"])
 	}
 
-	// The original mode is preserved.
 	info, err := os.Lstat(configPath)
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("config mode = %v err=%v, want 0600 preserved", info, err)
 	}
 
-	// A unique backup holds the original bytes, comments and all.
 	wantBackup := configPath + ".agentsync.backup." + fixtureStamp + ".1"
 	if res.BackupPath != wantBackup {
 		t.Errorf("BackupPath = %q, want %q", res.BackupPath, wantBackup)
@@ -2965,8 +2709,7 @@ func TestConfigExistingDefaultReplacedWithBackup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install with existing default_agent: %v", err)
 	}
-	// User choice "replace with backup": a different existing default is
-	// replaced with maestro after a unique backup, never silently kept.
+
 	if res.Plan.Config.Action != ConfigReplace {
 		t.Fatalf("config action = %v, want replace", res.Plan.Config.Action)
 	}
@@ -2987,8 +2730,7 @@ func TestConfigExistingDefaultReplacedWithBackup(t *testing.T) {
 	if cfg["keep"] != float64(1) {
 		t.Errorf("keep = %v, want the unknown key preserved", cfg["keep"])
 	}
-	// The unique backup holds the original bytes with the original mode,
-	// and the replaced file keeps its mode.
+
 	wantBackup := configPath + ".agentsync.backup." + fixtureStamp + ".1"
 	if res.BackupPath != wantBackup {
 		t.Errorf("BackupPath = %q, want %q", res.BackupPath, wantBackup)
@@ -3006,12 +2748,6 @@ func TestConfigExistingDefaultReplacedWithBackup(t *testing.T) {
 		t.Errorf("config mode = %v err=%v, want 0600 preserved", info, err)
 	}
 
-	// Each variant below needs a fresh global root: the roots above now
-	// hold installed agents, and a second install there would be a
-	// byte-identical no-op for the agents instead of the fresh create
-	// these variants exercise.
-
-	// A non-string default_agent is replaced the same way.
 	global2 := t.TempDir()
 	configPath2 := filepath.Join(global2, "opencode.json")
 	original2 := `{"default_agent": {"weird": true}, "keep": 2}`
@@ -3041,7 +2777,6 @@ func TestConfigExistingDefaultReplacedWithBackup(t *testing.T) {
 		t.Errorf("keep = %v, want the unknown key preserved", cfg["keep"])
 	}
 
-	// default_agent already maestro: a true no-op — no rewrite, no backup.
 	global3 := t.TempDir()
 	configPath3 := filepath.Join(global3, "opencode.json")
 	already := `{"default_agent": "maestro"}`
@@ -3076,7 +2811,7 @@ func TestRollbackRestoresReplacedDefault(t *testing.T) {
 	if !strings.Contains(err.Error(), "global config was restored") {
 		t.Errorf("error does not mention the config restore: %v", err)
 	}
-	// The user's original default_agent survives a crashed replace.
+
 	data, err := os.ReadFile(configPath)
 	if err != nil || string(data) != original {
 		t.Errorf("the replaced default_agent was not restored: err=%v", err)
@@ -3112,8 +2847,7 @@ func TestRollbackFailedRestorePreservesBackup(t *testing.T) {
 	if err == nil {
 		t.Fatal("injected verification failure: want error")
 	}
-	// The error names both the unrestorable config and the preserved
-	// backup — a failed restore never deletes the backup.
+
 	wantBackup := configPath + ".agentsync.backup." + fixtureStamp + ".1"
 	if !strings.Contains(err.Error(), "rollback incomplete") {
 		t.Errorf("error does not report the incomplete rollback: %v", err)
@@ -3128,7 +2862,7 @@ func TestRollbackFailedRestorePreservesBackup(t *testing.T) {
 	if err != nil || string(backup) != original {
 		t.Errorf("the backup holding the original was lost: err=%v", err)
 	}
-	// Agents and skills still rolled back.
+
 	for _, spec := range fixedRoles {
 		if _, err := os.Lstat(filepath.Join(global, "agents", spec.id+".md")); !os.IsNotExist(err) {
 			t.Errorf("agent %s was not rolled back", spec.id)
@@ -3162,7 +2896,7 @@ func TestRollbackBeforeConfigWrite(t *testing.T) {
 	if err == nil {
 		t.Fatal("injected config failure: want error")
 	}
-	// The original config is intact and the backup is gone.
+
 	data, err := os.ReadFile(configPath)
 	if err != nil || string(data) != jsoncFixture {
 		t.Errorf("original config damaged: err=%v", err)
@@ -3286,20 +3020,9 @@ func TestPlanDescribe(t *testing.T) {
 	}
 }
 
-// TestInspectInstalledModelsClassifiesReadOnly covers the exported
-// read-only classification the CLI prompts from: a fresh root reports
-// every fixed agent missing with nothing preserved; an installed tree
-// reports every agent preserved under its own file's model and
-// nothing missing; a partially installed tree splits the two sets; a
-// file without a valid model line refuses the inspection fail-closed;
-// and the same unsafe states Run refuses — a symlinked root, agents
-// directory, or agent file — refuse the inspection itself, with
-// nothing below an unsafe parent ever read.
 func TestInspectInstalledModelsClassifiesReadOnly(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 
-	// A fresh root: every agent missing, nothing preserved, nothing
-	// written.
 	fresh := t.TempDir()
 	inspected, err := InspectInstalledModels(fresh)
 	if err != nil {
@@ -3315,8 +3038,6 @@ func TestInspectInstalledModelsClassifiesReadOnly(t *testing.T) {
 		t.Errorf("inspection wrote: %v", got)
 	}
 
-	// An installed tree: every agent preserved under its own file's
-	// model, nothing missing, and the tree is unchanged.
 	global := t.TempDir()
 	if _, err := runInstall(t, kit, global, false, nil); err != nil {
 		t.Fatalf("install: %v", err)
@@ -3338,8 +3059,6 @@ func TestInspectInstalledModelsClassifiesReadOnly(t *testing.T) {
 		t.Errorf("inspection changed the installed tree:\nbefore=%v\nafter=%v", before, got)
 	}
 
-	// One agent removed: exactly it is missing, the other six stay
-	// preserved under their own models.
 	if err := os.Remove(filepath.Join(global, "agents", RoleScout+".md")); err != nil {
 		t.Fatal(err)
 	}
@@ -3354,8 +3073,6 @@ func TestInspectInstalledModelsClassifiesReadOnly(t *testing.T) {
 		t.Errorf("Preserved = %v, want the other six", inspected.Preserved)
 	}
 
-	// An existing file without a valid model line refuses the
-	// inspection fail-closed, naming the file.
 	broken := t.TempDir()
 	writeFileT(t, filepath.Join(broken, "agents", RoleMaestro+".md"), "---\ndescription: Old.\nmode: primary\n---\n\nOld body.\n", 0o644)
 	_, err = InspectInstalledModels(broken)
@@ -3370,7 +3087,6 @@ func TestInspectInstalledModelsClassifiesReadOnly(t *testing.T) {
 		t.Errorf("refusal does not fail closed on the model line:\n%s", describeInstallErr(err))
 	}
 
-	// A symlinked root refuses without reading through it.
 	outside := t.TempDir()
 	linkedRoot := filepath.Join(t.TempDir(), "linked")
 	if err := os.Symlink(outside, linkedRoot); err != nil {
@@ -3382,7 +3098,6 @@ func TestInspectInstalledModelsClassifiesReadOnly(t *testing.T) {
 		t.Errorf("refusal does not name the symlinked root:\n%s", describeInstallErr(err))
 	}
 
-	// A symlinked agents directory refuses without reading through it.
 	freshRoot := t.TempDir()
 	if err := os.Symlink(outside, filepath.Join(freshRoot, "agents")); err != nil {
 		t.Skip("symlinks unavailable")
@@ -3393,7 +3108,6 @@ func TestInspectInstalledModelsClassifiesReadOnly(t *testing.T) {
 		t.Errorf("refusal does not name the symlinked agents directory:\n%s", describeInstallErr(err))
 	}
 
-	// A symlinked agent file refuses without reading through it.
 	fileLinked := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(fileLinked, "agents"), 0o755); err != nil {
 		t.Fatal(err)
@@ -3408,15 +3122,6 @@ func TestInspectInstalledModelsClassifiesReadOnly(t *testing.T) {
 	}
 }
 
-// --- install manifest participation ----------------------------------
-//
-// The manifest under .orchestra/ is installer bookkeeping: written
-// after every harness-facing asset, rolled back with everything else,
-// never counted in Written, and never written over an unknown or
-// foreign document.
-
-// recordHook returns a hook that records every stage it sees, so tests
-// can assert a stage fired or never did.
 func recordHook(stages *[]string) func(string) error {
 	return func(s string) error {
 		*stages = append(*stages, s)
@@ -3424,8 +3129,6 @@ func recordHook(stages *[]string) func(string) error {
 	}
 }
 
-// loadManifestT strictly loads the install manifest under root, failing
-// the test when it is missing or invalid.
 func loadManifestT(t *testing.T, root string) *installmanifest.Manifest {
 	t.Helper()
 	m, _, err := installmanifest.Load(root)
@@ -3438,9 +3141,6 @@ func loadManifestT(t *testing.T, root string) *installmanifest.Manifest {
 	return m
 }
 
-// wantAgentRecords asserts that the manifest records exactly the seven
-// fixed agents in this installer's order, each record carrying the
-// current bytes of its agent file.
 func wantAgentRecords(t *testing.T, m *installmanifest.Manifest, root string) {
 	t.Helper()
 	if len(m.Agents) != len(fixedRoles) {
@@ -3479,13 +3179,13 @@ func TestFreshInstallRecordsManifest(t *testing.T) {
 	if !hasString(stages, "manifest:write") {
 		t.Errorf("the manifest write never fired its stage: %v", stages)
 	}
-	// The manifest is bookkeeping, never a reported harness write.
+
 	for _, path := range res.Written {
 		if strings.Contains(path, installmanifest.Dir(global)) {
 			t.Errorf("the manifest directory leaked into Written: %s", path)
 		}
 	}
-	// The bookkeeping directory holds exactly the manifest.
+
 	entries, err := os.ReadDir(installmanifest.Dir(global))
 	if err != nil || len(entries) != 1 || entries[0].Name() != "install-manifest.json" {
 		t.Errorf("the bookkeeping directory holds more than the manifest: err=%v entries=%v", err, entries)
@@ -3503,9 +3203,6 @@ func TestNoOpRerunWritesNoManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The rerun is byte-identical everywhere, so the seeded records
-	// would equal what is already stored: no manifest write is planned
-	// and the stage never fires.
 	var stages []string
 	if _, err := runInstall(t, kit, global, false, recordHook(&stages)); err != nil {
 		t.Fatalf("rerun: %v", err)
@@ -3523,9 +3220,6 @@ func TestVerifyFailureRemovesFreshManifest(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
 
-	// The manifest is written after every harness-facing asset, so a
-	// verify failure unwinds it first; a fresh run leaves neither the
-	// manifest nor the .orchestra directory behind.
 	if _, err := runInstall(t, kit, global, false, failedAt("verify")); err == nil {
 		t.Fatal("injected verification failure: want error")
 	}
@@ -3561,7 +3255,7 @@ func TestVerifyFailureRestoresReplacedManifest(t *testing.T) {
 	if err != nil || string(after) != string(before) {
 		t.Errorf("the manifest was not restored byte-exactly: err=%v", err)
 	}
-	// The hand-edited maestro itself was restored, mode included.
+
 	data, err := os.ReadFile(agentPath)
 	if err != nil || string(data) != oldMaestro {
 		t.Errorf("the replaced maestro was not restored: err=%v", err)
@@ -3582,8 +3276,6 @@ func TestReinstallPreservesPriorRecordsForUnwrittenAgents(t *testing.T) {
 	}
 	prior := loadManifestT(t, global)
 
-	// An uninstall-shaped state: scout's file is gone and its record
-	// with it, while every other record survives in the manifest.
 	if err := os.Remove(filepath.Join(global, "agents", RoleScout+".md")); err != nil {
 		t.Fatal(err)
 	}
@@ -3600,8 +3292,6 @@ func TestReinstallPreservesPriorRecordsForUnwrittenAgents(t *testing.T) {
 	m := loadManifestT(t, global)
 	wantAgentRecords(t, m, global)
 
-	// The six agents this run did not write keep their prior records
-	// verbatim; only scout's record is new.
 	priorByID := map[string]installmanifest.AgentRecord{}
 	for _, rec := range prior.Agents {
 		if rec.ID != RoleScout {
@@ -3637,8 +3327,6 @@ func TestHostileManifestRefusesInstall(t *testing.T) {
 			writeFileT(t, installmanifest.Path(global), tc.manifest, 0o644)
 			before := allPaths(t, global)
 
-			// The refusal fires during planning, so even a dry run
-			// refuses, and an unknown manifest is never overwritten.
 			_, err := runInstall(t, kit, global, true, nil)
 			if err == nil {
 				t.Fatal("a hostile manifest must refuse even a dry run")
@@ -3658,4 +3346,294 @@ func TestHostileManifestRefusesInstall(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStarterSkillsMatchTheKitCatalog(t *testing.T) {
+	if len(starterSkills) != len(skillselection.IDs) {
+		t.Fatalf("starterSkills has %d entries, want the catalog's %d", len(starterSkills), len(skillselection.IDs))
+	}
+	for i := range starterSkills {
+		if starterSkills[i] != skillselection.IDs[i] {
+			t.Errorf("starterSkills[%d] = %q, want the catalog's %q", i, starterSkills[i], skillselection.IDs[i])
+		}
+	}
+}
+
+func TestExplicitCoreSelectionMinimalInstall(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	core := skillselection.Core()
+
+	res, err := runInstall(t, kit, global, false, nil, &core)
+	if err != nil {
+		t.Fatalf("core-only install: %v", describeInstallErr(err))
+	}
+	if resolved := res.Plan.SkillsSelection; resolved == nil || resolved.Len() != 1 || !resolved.Has(skillselection.Mandatory) {
+		t.Fatalf("plan selection = %v, want the mandatory skill alone", resolved)
+	}
+
+	entries, err := os.ReadDir(filepath.Join(global, "skills"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != skillselection.Mandatory {
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("skills = %v, want exactly [%s]", names, skillselection.Mandatory)
+	}
+
+	if got := planFor(t, res, RoleMaestro).GrantedSkills; !reflect.DeepEqual(got, []string{skillselection.Mandatory}) {
+		t.Errorf("maestro grants = %v, want [%s]", got, skillselection.Mandatory)
+	}
+	for _, id := range []string{RoleBuilder, RoleResearcher} {
+		if got := planFor(t, res, id).GrantedSkills; len(got) != 0 {
+			t.Errorf("%s grants = %v, want none under a core selection", id, got)
+		}
+	}
+	maestro, err := os.ReadFile(filepath.Join(global, "agents", RoleMaestro+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(maestro), skillselection.Mandatory) {
+		t.Error("the core maestro file lost the mandatory skill's allowlist entry")
+	}
+	for _, banned := range []string{SkillReact, SkillCommitPR} {
+		if strings.Contains(string(maestro), banned) {
+			t.Errorf("the core maestro file still grants %s", banned)
+		}
+	}
+
+	saved, err := skillselection.LoadSelection(global, skillselection.HarnessOpencode)
+	if err != nil {
+		t.Fatalf("loading the selection state: %v", err)
+	}
+	if saved == nil || saved.Len() != 1 || !saved.Has(skillselection.Mandatory) {
+		t.Fatalf("saved selection = %v, want the mandatory skill alone", saved)
+	}
+}
+
+// TestExplicitSelectionWritesStateOnceAndRerunsReuseIt pins the state
+// lifecycle: the first explicit run records the choice, an identical
+// rerun plans no state write at all, and a later run with no explicit
+// choice composes under the saved state — never rewriting it — and
+// produces byte-identical agents.
+func TestExplicitSelectionWritesStateOnceAndRerunsReuseIt(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	sel, err := skillselection.FromIDs([]string{SkillCommitPR})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stages []string
+	if _, err := runInstall(t, kit, global, false, recordHook(&stages), &sel); err != nil {
+		t.Fatalf("explicit-selection install: %v", describeInstallErr(err))
+	}
+	if !hasString(stages, "selection:write") {
+		t.Errorf("an explicit selection never fired its write stage: %v", stages)
+	}
+	stateBefore, err := os.ReadFile(skillselection.StatePath(global))
+	if err != nil {
+		t.Fatalf("reading the selection state: %v", err)
+	}
+	maestroBefore, err := os.ReadFile(filepath.Join(global, "agents", RoleMaestro+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(maestroBefore), SkillCommitPR) {
+		t.Fatal("the commit-pr selection did not reach maestro's allowlist")
+	}
+
+	stages = nil
+	if _, err := runInstall(t, kit, global, false, recordHook(&stages), &sel); err != nil {
+		t.Fatalf("identical explicit rerun: %v", describeInstallErr(err))
+	}
+	if hasString(stages, "selection:write") {
+		t.Errorf("a byte-identical state fired the write stage: %v", stages)
+	}
+
+	stages = nil
+	res, err := runInstall(t, kit, global, false, recordHook(&stages))
+	if err != nil {
+		t.Fatalf("state-derived rerun: %v", describeInstallErr(err))
+	}
+	if hasString(stages, "selection:write") {
+		t.Errorf("a state-derived run fired the selection stage: %v", stages)
+	}
+	if resolved := res.Plan.SkillsSelection; resolved == nil || !resolved.Has(SkillCommitPR) || resolved.Has(SkillGo) {
+		t.Errorf("state-derived selection = %v, want the saved commit-pr choice", resolved)
+	}
+	maestroAfter, err := os.ReadFile(filepath.Join(global, "agents", RoleMaestro+".md"))
+	if err != nil || string(maestroAfter) != string(maestroBefore) {
+		t.Errorf("the state-derived rerun recomposed maestro differently: err=%v", err)
+	}
+	stateAfter, err := os.ReadFile(skillselection.StatePath(global))
+	if err != nil || string(stateAfter) != string(stateBefore) {
+		t.Errorf("a state-derived run rewrote the selection state: err=%v", err)
+	}
+}
+
+// TestCorruptSelectionStateRefusesEvenDryRun pins the fail-closed
+// rule: a state that exists but cannot be validated refuses the run
+// before anything is planned — even a dry run — and is never silently
+// replaced by a fresh default.
+func TestCorruptSelectionStateRefusesEvenDryRun(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	writeFileT(t, skillselection.StatePath(global), "not a selection state\n", 0o644)
+	before := allPaths(t, global)
+
+	_, err := runInstall(t, kit, global, true, nil)
+	if err == nil {
+		t.Fatal("a corrupt selection state must refuse even a dry run")
+	}
+	refused, ok := err.(*RefusedError)
+	if !ok {
+		t.Fatalf("error type = %T, want *RefusedError:\n%s", err, describeInstallErr(err))
+	}
+	if !hasString(refused.Reasons, skillselection.StatePath(global)) {
+		t.Errorf("refusal does not name the state file: %v", refused.Reasons)
+	}
+	if _, err := runInstall(t, kit, global, false, nil); err == nil {
+		t.Fatal("a corrupt selection state must refuse a real run")
+	}
+	if after := allPaths(t, global); !reflect.DeepEqual(before, after) {
+		t.Errorf("the refused runs changed the tree: %v", after)
+	}
+}
+
+func TestSelectionStateUnwindsOnLaterFailure(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+
+	global := t.TempDir()
+	core := skillselection.Core()
+	_, err := runInstall(t, kit, global, false, failedAt("verify"), &core)
+	if err == nil {
+		t.Fatal("injected verification failure: want error")
+	}
+	if _, err := os.Lstat(skillselection.StatePath(global)); !os.IsNotExist(err) {
+		t.Errorf("the rolled-back run left the selection state behind (lstat: %v)", err)
+	}
+	if _, err := os.Lstat(filepath.Join(global, "agents", RoleMaestro+".md")); !os.IsNotExist(err) {
+		t.Errorf("the rolled-back run left an agent behind (lstat: %v)", err)
+	}
+	if _, err := os.Lstat(filepath.Join(global, "skills", skillselection.Mandatory, "SKILL.md")); !os.IsNotExist(err) {
+		t.Errorf("the rolled-back run left the mandatory skill behind (lstat: %v)", err)
+	}
+
+	global = t.TempDir()
+	prior, err := skillselection.FromIDs([]string{SkillGo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	priorBytes, err := skillselection.EncodeSelection(prior, skillselection.HarnessOpencode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFileT(t, skillselection.StatePath(global), string(priorBytes), 0o600)
+
+	_, err = runInstall(t, kit, global, false, failedAt("verify"), &core)
+	if err == nil {
+		t.Fatal("injected verification failure: want error")
+	}
+	restored, err := os.ReadFile(skillselection.StatePath(global))
+	if err != nil || string(restored) != string(priorBytes) {
+		t.Errorf("the prior selection state was not restored byte-identically: err=%v", err)
+	}
+	if info, err := os.Lstat(skillselection.StatePath(global)); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("restored state mode = %v err=%v, want 0600", info, err)
+	}
+}
+
+// TestUnselectedExistingSkillDirKeptNotEnabled pins the rule for a
+// skill the selection excludes while a directory already stands at its
+// target: nothing is copied, overwritten, backed up, or removed — the
+// warning names the kept-but-not-enabled state instead.
+func TestUnselectedExistingSkillDirKeptNotEnabled(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	goDir := filepath.Join(global, "skills", SkillGo)
+	writeFileT(t, filepath.Join(goDir, "SKILL.md"), "---\nname: go\ndescription: existing\n---\n\nold go body\n", 0o644)
+	before := allPaths(t, goDir)
+
+	core := skillselection.Core()
+	res, err := runInstall(t, kit, global, false, nil, &core)
+	if err != nil {
+		t.Fatalf("core-only install over an existing unselected skill: %v", describeInstallErr(err))
+	}
+	for _, s := range res.Plan.Skills {
+		if s.ID == SkillGo && s.Selected {
+			t.Errorf("go is marked selected under a core selection")
+		}
+	}
+	if !hasString(res.Plan.Warnings, "kept but not enabled") || !hasString(res.Plan.Warnings, goDir) {
+		t.Errorf("warnings = %v, want the kept-but-not-enabled warning naming %s", res.Plan.Warnings, goDir)
+	}
+	if after := allPaths(t, goDir); !reflect.DeepEqual(before, after) {
+		t.Errorf("the unselected skill tree changed:\nbefore=%v\nafter=%v", before, after)
+	}
+	if data, err := os.ReadFile(filepath.Join(goDir, "SKILL.md")); err != nil || !strings.Contains(string(data), "old go body") {
+		t.Errorf("the unselected skill tree was touched: err=%v", err)
+	}
+	if got := allPaths(t, global); hasString(got, ".agentsync.backup.") {
+		t.Errorf("a backup was taken for an unselected skill: %v", got)
+	}
+}
+
+func TestMarkerBlocksComposeUnderTheRunSelection(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	rolePath := filepath.Join(kit, "roles", RoleMaestro+".md")
+	data, err := os.ReadFile(rolePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked := strings.Replace(string(data), fixtureRoleBody(RoleMaestro), markedMaestroBody(), 1)
+	if marked == string(data) {
+		t.Fatal("the marked-body fixture did not apply")
+	}
+	writeFileT(t, rolePath, marked, 0o644)
+
+	global := t.TempDir()
+	sel, err := skillselection.FromIDs([]string{SkillCommitPR})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runInstall(t, kit, global, false, nil, &sel); err != nil {
+		t.Fatalf("install with the optional block selected: %v", describeInstallErr(err))
+	}
+	maestro, err := os.ReadFile(filepath.Join(global, "agents", RoleMaestro+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(maestro), "MARKER-OPTIONAL-BLOCK") {
+		t.Error("the selected block's content did not survive composition")
+	}
+	if strings.Contains(string(maestro), "orchestra:") {
+		t.Error("a marker line survived into the composed agent file")
+	}
+
+	global = t.TempDir()
+	core := skillselection.Core()
+	if _, err := runInstall(t, kit, global, false, nil, &core); err != nil {
+		t.Fatalf("core-only install: %v", describeInstallErr(err))
+	}
+	maestro, err = os.ReadFile(filepath.Join(global, "agents", RoleMaestro+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(maestro), "MARKER-OPTIONAL-BLOCK") {
+		t.Error("the unselected block survived into the composed agent file")
+	}
+	if !strings.Contains(string(maestro), "Tail after the optional block") {
+		t.Error("the content after a dropped block did not survive")
+	}
+	if strings.Contains(string(maestro), "orchestra:") {
+		t.Error("a marker line survived into the composed agent file")
+	}
+}
+
+func markedMaestroBody() string {
+	return "# Maestro\n\nRole body MARKER-ROLE-maestro.\n\n<!-- orchestra:skills require=\"commit-pr\" -->\nOptional block MARKER-OPTIONAL-BLOCK.\n<!-- orchestra:end -->\n\nTail after the optional block.\n"
 }

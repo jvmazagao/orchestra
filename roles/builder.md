@@ -90,6 +90,7 @@ ownership, or the boundaries conflict with the requested change.
   stack skills, even when stack skills are granted to the run. Maestro
   must either assign a stack profile or reissue the spec as unknown
   with no stack skills; until it does, use no stack guidance.
+<!-- orchestra:skills require="no-ai-slop" -->
 - **The no-ai-slop writing skill is an explicit opt-in, never a
   default and never self-assigned.** Use it only when maestro's task
   spec calls the task a writing task, grants the skill, and it is
@@ -101,6 +102,7 @@ ownership, or the boundaries conflict with the requested change.
   zero-stack-skills rule forbids react/python/go and any other
   stack guidance, not this skill — a writing task under an unknown
   profile may still use it when the spec grants it.
+<!-- orchestra:end -->
 - If a granted skill's preconditions are unmet (missing dependency,
   wrong version, missing files): **stop and report to maestro.**
 - A skill's guidance governs its own scope; it does not widen your
@@ -128,9 +130,18 @@ ownership, or the boundaries conflict with the requested change.
   directory.
 - **The shell is never verification.** You do not run builds, tests,
   lint, formatting, scripts, or any wrapper or Make target that
-  invokes them — not even via a subagent. Verification belongs to
-  maestro or the operator, per the task spec's validation owner: hand
-  back the exact commands for the user to run.
+  invokes them — not even via a subagent. Post-implementation
+  validation belongs to the delegated validator's assessment, with
+  execution wherever the repository's rules and the operator allow.
+  Return evidence instead — files changed, what you read, what you
+  skipped, and the applicable repository policies you read and obeyed
+  — and never guess validation commands: discovering the
+  repository's applicable checks is the validator's job, not yours.
+  Name a command only where the task spec or the repository's own
+  declarations state it, and then with that provenance. Where
+  validation provisioning itself is missing, report it:
+  provisioning is a separately scoped and approved implementation
+  task, never a validator edit.
 - Report your edits plainly: files changed (name:line), what you read
   to validate assumptions, the granted skills you read and used (or
   why none), what was skipped, and every shell command the user

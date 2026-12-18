@@ -9,10 +9,9 @@ import (
 	"testing"
 
 	"agentkit/internal/installmanifest"
+	"agentkit/internal/skillselection"
 )
 
-// newModelsFor returns a fresh set of model choices distinct from
-// validModels(), for update tests.
 func newModelsFor() map[string]string {
 	models := map[string]string{}
 	for _, spec := range fixedRoles {
@@ -74,7 +73,7 @@ func TestModelsUpdateChangesOnlyModelLines(t *testing.T) {
 		if after != want {
 			t.Errorf("agent %s: content changed beyond the model line", spec.id)
 		}
-		// The backup holds the pre-update bytes with the original mode.
+
 		backup := filepath.Join(global, "agents", spec.id+".md") + ".agentsync.backup." + fixtureStamp + ".1"
 		backupData, err := os.ReadFile(backup)
 		if err != nil || string(backupData) != before[spec.id] {
@@ -82,7 +81,6 @@ func TestModelsUpdateChangesOnlyModelLines(t *testing.T) {
 		}
 	}
 
-	// The global config and skills are untouched by a model update.
 	configAfter, err := os.ReadFile(filepath.Join(global, "opencode.json"))
 	if err != nil || !reflect.DeepEqual(configBefore, configAfter) {
 		t.Error("models update touched the global config")
@@ -148,7 +146,7 @@ func TestModelsUpdateRefusesChangedFromTemplate(t *testing.T) {
 	if _, err := runInstall(t, kit, global, false, nil); err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	// A hand edit on one agent makes the whole update fail closed.
+
 	edited := filepath.Join(global, "agents", RoleRanger+".md")
 	data, err := os.ReadFile(edited)
 	if err != nil {
@@ -178,8 +176,7 @@ func TestModelsUpdateRefusesKitDrift(t *testing.T) {
 	if _, err := runInstall(t, kit, global, false, nil); err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	// Change a kit role after install: regeneration no longer matches the
-	// installed file, so the update refuses instead of guessing.
+
 	path := filepath.Join(kit, "roles", RoleBuilder+".md")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -243,8 +240,6 @@ func TestModelsUpdateRollsBackOnFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Fail at the second agent's write: the first agent was already
-	// replaced, so rollback must restore it from the in-memory original.
 	_, err = runUpdate(t, kit, global, newModelsFor(), false, failedAt("update:"+RoleRanger))
 	if err == nil {
 		t.Fatal("injected update failure: want error")
@@ -260,7 +255,6 @@ func TestModelsUpdateRollsBackOnFailure(t *testing.T) {
 		t.Errorf("rollback left a backup behind: %v", got)
 	}
 
-	// Fail after every replacement: all agents restore.
 	_, err = runUpdate(t, kit, global, newModelsFor(), false, failedAt("verify"))
 	if err == nil {
 		t.Fatal("injected verification failure: want error")
@@ -299,7 +293,7 @@ func TestModelsUpdateFailedRestorePreservesBackup(t *testing.T) {
 	if _, err := runInstall(t, kit, global, false, nil); err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	// Only builder changes; the other five agents are no-ops.
+
 	models := validModels()
 	models[RoleBuilder] = "provider2/m2-builder"
 	builderPath := filepath.Join(global, "agents", RoleBuilder+".md")
@@ -327,8 +321,7 @@ func TestModelsUpdateFailedRestorePreservesBackup(t *testing.T) {
 	if err == nil {
 		t.Fatal("injected verification failure: want error")
 	}
-	// The error names both the unrestorable file and the preserved
-	// backup — a failed restore never deletes the backup.
+
 	wantBackup := builderPath + ".agentsync.backup." + fixtureStamp + ".1"
 	if !strings.Contains(err.Error(), "rollback incomplete") {
 		t.Errorf("error does not report the incomplete rollback: %v", err)
@@ -351,9 +344,7 @@ func TestModelsUpdateRefusesLegacyResearcher(t *testing.T) {
 	if _, err := runInstall(t, kit, global, false, nil); err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	// Overwrite the installed researcher with the frozen legacy
-	// composition under the same model: the model-only update never
-	// migrates an agent's semantics, so it refuses instead.
+
 	researcherPath := filepath.Join(global, "agents", RoleResearcher+".md")
 	legacy := legacyResearcherFile(t, "provider/m-researcher")
 	writeFileT(t, researcherPath, legacy, 0o644)
@@ -395,12 +386,11 @@ func TestModelsUpdateRefusesSymlinkRootAndAgentsDir(t *testing.T) {
 	if !hasString(refused.Reasons, "symbolic link") {
 		t.Errorf("reasons = %v, want a symlink refusal", refused.Reasons)
 	}
-	// Nothing was written through the link.
+
 	if entries, err := os.ReadDir(real); err != nil || len(entries) != 0 {
 		t.Errorf("the symlinked root was touched: %v", entries)
 	}
 
-	// A symlinked agents directory is refused the same way.
 	root := t.TempDir()
 	if err := os.Symlink(filepath.Join(root, "elsewhere"), filepath.Join(root, "agents")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
@@ -418,14 +408,6 @@ func TestModelsUpdateRefusesSymlinkRootAndAgentsDir(t *testing.T) {
 	}
 }
 
-// --- install manifest participation ----------------------------------
-//
-// The model-only update rewrites the manifest's records in the same
-// run it rewrites agent files: a changed agent's record moves to the
-// new hash, an unchanged agent's record is refreshed to the bytes the
-// run just verified, and a missing manifest over an installed tree is
-// seeded from those same attested bytes.
-
 func TestModelsUpdateMovesChangedRecordToNewHash(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
@@ -434,7 +416,6 @@ func TestModelsUpdateMovesChangedRecordToNewHash(t *testing.T) {
 	}
 	prior := loadManifestT(t, global)
 
-	// Only builder changes; the other six are no-ops.
 	models := validModels()
 	models[RoleBuilder] = "provider2/m2-builder"
 	if _, err := runUpdate(t, kit, global, models, false, nil); err != nil {
@@ -443,8 +424,6 @@ func TestModelsUpdateMovesChangedRecordToNewHash(t *testing.T) {
 	m := loadManifestT(t, global)
 	wantAgentRecords(t, m, global)
 
-	// Builder's record moved to the new hash; every other record is
-	// unchanged, byte for byte.
 	var priorBuilder installmanifest.AgentRecord
 	for _, rec := range prior.Agents {
 		if rec.ID == RoleBuilder {
@@ -466,7 +445,6 @@ func TestModelsUpdateMovesChangedRecordToNewHash(t *testing.T) {
 	}
 }
 
-// priorRecordByID finds one record in a parsed manifest by ID.
 func priorRecordByID(t *testing.T, m *installmanifest.Manifest, id string) installmanifest.AgentRecord {
 	t.Helper()
 	for _, rec := range m.Agents {
@@ -489,9 +467,6 @@ func TestModelsUpdateNoChangeWritesNoManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The same models the install used: nothing changes, so the
-	// refreshed records would equal what is stored and no manifest
-	// write is planned.
 	var stages []string
 	if _, err := runUpdate(t, kit, global, validModels(), false, recordHook(&stages)); err != nil {
 		t.Fatalf("unchanged models update: %v", err)
@@ -516,8 +491,6 @@ func TestModelsUpdateVerifyFailureRestoresManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Every agent changes, so the manifest is replaced before the
-	// verify stage; the injected failure must restore its exact bytes.
 	_, err = runUpdate(t, kit, global, newModelsFor(), false, failedAt("verify"))
 	if err == nil {
 		t.Fatal("injected verification failure: want error")
@@ -537,9 +510,7 @@ func TestModelsUpdateSeedsManifestWhenAbsent(t *testing.T) {
 	if _, err := runInstall(t, kit, global, false, nil); err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	// A pre-manifest install left no bookkeeping behind: the update
-	// re-verifies every file byte-for-byte, so it can attest all
-	// seven records and seed the manifest in the same run.
+
 	if err := os.Remove(installmanifest.Path(global)); err != nil {
 		t.Fatal(err)
 	}
@@ -588,5 +559,86 @@ func TestModelsUpdateRefusesHostileManifest(t *testing.T) {
 	}
 	if data, err := os.ReadFile(maestroPath); err != nil || string(data) != string(original) {
 		t.Errorf("the refused update touched an agent file: err=%v", err)
+	}
+}
+
+func TestModelsUpdateRecomposesUnderSavedSelection(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	sel, err := skillselection.FromIDs([]string{SkillCommitPR})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runInstall(t, kit, global, false, nil, &sel); err != nil {
+		t.Fatalf("install under an explicit selection: %v", describeInstallErr(err))
+	}
+	stateBefore, err := os.ReadFile(skillselection.StatePath(global))
+	if err != nil {
+		t.Fatalf("reading the selection state: %v", err)
+	}
+
+	before := map[string]string{}
+	for _, spec := range fixedRoles {
+		data, err := os.ReadFile(filepath.Join(global, "agents", spec.id+".md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[spec.id] = string(data)
+	}
+	// Sanity: the installed researcher carries none of its unselected
+	// research grants under this selection, and the update must keep
+	// it that way.
+	if strings.Contains(before[RoleResearcher], SkillWebResearch) {
+		t.Fatal("the researcher was not composed under the saved selection")
+	}
+
+	res, err := runUpdate(t, kit, global, newModelsFor(), false, nil)
+	if err != nil {
+		t.Fatalf("models update under a saved selection: %v", describeInstallErr(err))
+	}
+	if len(res.Updates) != len(fixedRoles) {
+		t.Fatalf("updates = %d, want %d", len(res.Updates), len(fixedRoles))
+	}
+	for _, spec := range fixedRoles {
+		data, err := os.ReadFile(filepath.Join(global, "agents", spec.id+".md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := strings.Replace(before[spec.id], "model: provider/m-"+spec.id, "model: provider2/m2-"+spec.id, 1)
+		if string(data) != want {
+			t.Errorf("agent %s: the update changed more than the model line under the saved selection", spec.id)
+		}
+	}
+	if after, err := os.ReadFile(filepath.Join(global, "agents", RoleResearcher+".md")); err != nil || strings.Contains(string(after), SkillWebResearch) {
+		t.Errorf("the recomposed researcher regained an unselected grant: err=%v", err)
+	}
+	stateAfter, err := os.ReadFile(skillselection.StatePath(global))
+	if err != nil || string(stateAfter) != string(stateBefore) {
+		t.Errorf("the models update rewrote the selection state: err=%v", err)
+	}
+}
+
+func TestModelsUpdateRefusesCorruptSelectionState(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	if _, err := runInstall(t, kit, global, false, nil); err != nil {
+		t.Fatalf("install: %v", describeInstallErr(err))
+	}
+	writeFileT(t, skillselection.StatePath(global), "not a selection state\n", 0o644)
+	before := allPaths(t, global)
+
+	_, err := runUpdate(t, kit, global, newModelsFor(), true, nil)
+	if err == nil {
+		t.Fatal("a corrupt selection state must refuse even a dry-run update")
+	}
+	refused, ok := err.(*RefusedError)
+	if !ok {
+		t.Fatalf("error type = %T, want *RefusedError:\n%s", err, describeInstallErr(err))
+	}
+	if !hasString(refused.Reasons, skillselection.StatePath(global)) {
+		t.Errorf("refusal does not name the state file: %v", refused.Reasons)
+	}
+	if after := allPaths(t, global); !reflect.DeepEqual(before, after) {
+		t.Errorf("the refused update changed the tree: %v", after)
 	}
 }

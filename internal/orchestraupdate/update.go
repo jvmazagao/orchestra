@@ -90,95 +90,48 @@ import (
 	"agentkit/internal/kit"
 )
 
-// Options are the injectable inputs of Run. The CLI fills Home and Path
-// from the environment; tests inject a temporary home, a local HTTPS
-// test server, and its client. Zero values mean defaults: Goos/Goarch
-// come from runtime, the API base URL is https://api.github.com, and no
-// extra hosts are allowed.
 type Options struct {
-	// Home is the user's home directory. It must be an absolute path of
-	// real directories; the updater manages only ~/opt and ~/.local/bin
-	// under it and never writes elsewhere.
 	Home string
-	// Goos and Goarch select the platform bundle; empty means the
-	// running platform.
+
 	Goos, Goarch string
-	// APIBaseURL overrides https://api.github.com (tests point it at a
-	// local HTTPS server).
+
 	APIBaseURL string
-	// ExtraHosts extends the host allowlists for the API endpoint and
-	// the release asset downloads (tests add their local server host).
-	// Production leaves it empty: only api.github.com plus the asset
-	// hosts in defaultAssetHosts — github.com,
-	// objects.githubusercontent.com, and
-	// release-assets.githubusercontent.com — are ever allowed.
+
 	ExtraHosts []string
-	// HTTPClient is the base client used for every request (tests pass
-	// httptest.NewTLSServer().Client() so the local test certificate
-	// is trusted). Nil means the default transport. The package always
-	// overrides Timeout and CheckRedirect on the copy it uses, so
-	// redirects stay bounded and allowlisted regardless.
+
 	HTTPClient *http.Client
-	// Path is the PATH value used for the read-only command-shadow check
-	// and the missing-PATH guidance. Empty means PATH is unset: the
-	// shadow check is skipped (nothing can be shadowed by an unset
-	// PATH) and the guidance is printed. The CLI passes
-	// os.Getenv("PATH").
+
 	Path string
 }
 
-// Result reports what one successful Run did. Failures are reported as
-// errors, never as a partial Result.
 type Result struct {
-	// Already is true when the existing managed link already points at
-	// this exact release's valid bundle: nothing was downloaded, written,
-	// or removed.
 	Already bool
-	// Tag is the release tag installed (or already current).
+
 	Tag string
-	// BundleDir is the managed bundle directory under ~/opt.
+
 	BundleDir string
-	// LinkPath is ~/.local/bin/orchestra.
+
 	LinkPath string
-	// LinkTarget is the absolute binary path the link points at.
+
 	LinkTarget string
-	// LinkCreated is true when no command link existed and a new one
-	// was created.
+
 	LinkCreated bool
-	// LinkSwapped is true when a recognized prior managed link was
-	// atomically replaced.
+
 	LinkSwapped bool
-	// OldBundleDir is the recognized previous bundle's directory, empty
-	// when there was none. The previous bundle is always KEPT — this
-	// updater never deletes a prior version; the Notices carry the
-	// kept-bundle warning for the user.
+
 	OldBundleDir string
-	// PathMissing is true when ~/.local/bin is not on the given PATH:
-	// the caller should print the export guidance.
+
 	PathMissing bool
-	// Notices carries non-fatal warnings (a kept old bundle, a
-	// staging directory that could not be fully cleaned). The update
-	// itself succeeded.
+
 	Notices []string
 }
 
-// KitInvalidError reports that the kit extracted from the downloaded
-// bundle failed kit validation; nothing was installed.
 type KitInvalidError struct{ Problems []error }
 
 func (e *KitInvalidError) Error() string {
 	return fmt.Sprintf("the kit inside the downloaded bundle is invalid: %d problem%s", len(e.Problems), pluralS(len(e.Problems)))
 }
 
-// RefusedError reports every safety refusal. Every refusal is decided
-// before this run touches the command link: when a RefusedError comes
-// back, no pre-existing file, link, or bundle has been overwritten by
-// this run. The one step that can replace pre-existing state — the
-// documented best-effort rename swap, with its accepted and unclosable
-// recheck-to-rename race — never produces a RefusedError; its drift and
-// postcheck failures are plain errors reported for hand inspection. A
-// reason that mentions a published bundle or staging directory names the
-// exact partial state this run left behind.
 type RefusedError struct{ Reasons []string }
 
 func (e *RefusedError) Error() string {
@@ -193,40 +146,29 @@ func pluralS(n int) string {
 }
 
 const (
-	// binaryName is the managed executable name.
 	binaryName = "orchestra"
-	// kitDirName is the kit directory inside a bundle.
+
 	kitDirName = "kit"
-	// kitMarkerName is the regular file that marks a kit root, the same
-	// marker the CLI's packaged-kit resolver requires.
+
 	kitMarkerName = "agentsync.yaml"
-	// sumsFileName is the stage-level checksum manifest inside a bundle.
+
 	sumsFileName = "SHA256SUMS"
-	// defaultAPIBaseURL is the only production API endpoint.
+
 	defaultAPIBaseURL = "https://api.github.com"
-	// stagingPrefix names this run's private staging directory under
-	// ~/opt (random suffix appended by os.MkdirTemp).
+
 	stagingPrefix = ".orchestra-update-"
 )
 
-// tagPattern is the release tag charset the packaging script enforces:
-// "v" followed by a digit, then letters, digits, '.', '_', '-', '+',
-// at most 64 characters in total.
 var tagPattern = regexp.MustCompile(`^v[0-9][A-Za-z0-9._+-]{0,62}$`)
 
-// validTag reports whether tag is a well-formed release tag.
 func validTag(tag string) bool {
 	return len(tag) <= 64 && tagPattern.MatchString(tag)
 }
 
-// bundleDirName is the managed bundle directory name (also the tarball
-// base name): orchestra-<tag>-<goos>-<goarch>.
 func bundleDirName(tag, goos, goarch string) string {
 	return "orchestra-" + tag + "-" + goos + "-" + goarch
 }
 
-// supportedPlatforms is the closed set the release packaging builds
-// bundles for.
 var supportedPlatforms = map[string]bool{
 	"darwin/amd64": true,
 	"darwin/arm64": true,
@@ -234,7 +176,6 @@ var supportedPlatforms = map[string]bool{
 	"linux/arm64":  true,
 }
 
-// withDefaults fills the zero-value Options fields.
 func (o Options) withDefaults() Options {
 	if o.Goos == "" {
 		o.Goos = runtime.GOOS
@@ -248,8 +189,6 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
-// checkPlatform refuses platforms the release does not build bundles
-// for, with the exact covered list.
 func checkPlatform(goos, goarch string) error {
 	if !supportedPlatforms[goos+"/"+goarch] {
 		return fmt.Errorf("no orchestra release bundle exists for %s/%s — the published releases cover darwin/amd64, darwin/arm64, linux/amd64, and linux/arm64 only", goos, goarch)
@@ -257,20 +196,9 @@ func checkPlatform(goos, goarch string) error {
 	return nil
 }
 
-// Run performs the whole update: read-only preflight under HOME, the
-// anonymous latest-release lookup, the bounded downloads with
-// same-release checksum verification, the strict extraction and kit
-// validation, the exclusive publication, and the documented best-effort
-// link switch (recheck, atomic rename, postcheck — never claimed
-// race-free). The previous bundle is never deleted; it is kept and
-// reported. Every refusal and failure leaves the previous working link
-// and bundle untouched (errors name any partial state this run did
-// leave behind), and the returned error is one of *RefusedError,
-// *KitInvalidError, or a plain error with the full story.
 func Run(o Options) (res *Result, finalErr error) {
 	o = o.withDefaults()
 
-	// ---- platform and read-only HOME preflight ------------------------
 	if err := checkPlatform(o.Goos, o.Goarch); err != nil {
 		return nil, err
 	}
@@ -294,9 +222,6 @@ func Run(o Options) (res *Result, finalErr error) {
 	linkDir := filepath.Join(home, ".local", "bin")
 	linkPath := filepath.Join(linkDir, binaryName)
 
-	// No symlinked or non-directory component may exist anywhere above
-	// the write paths; missing components are fine (created later, one
-	// level at a time).
 	if err := checkRealDirChain(optDir); err != nil {
 		return nil, err
 	}
@@ -304,19 +229,11 @@ func Run(o Options) (res *Result, finalErr error) {
 		return nil, err
 	}
 
-	// The existing command link decides everything: absent means
-	// bootstrap, a recognized managed link means update, anything else
-	// is refused untouched.
 	old, err := inspectExistingLink(linkPath, optDir, o.Goos, o.Goarch)
 	if err != nil {
 		return nil, err
 	}
-	// A recognized managed link whose prior bundle is NOT in a valid
-	// state is an anomaly — corruption, tampering, or a half-finished
-	// manual change — and the update path may only ever engage with a
-	// VALID prior bundle: refuse for every latest tag, before any
-	// network call and before any write. The damaged directory is
-	// never touched by this run.
+
 	if old != nil && !old.LayoutValid {
 		return nil, &RefusedError{Reasons: []string{fmt.Sprintf("the command link %s points at the managed bundle %s, which is not in a valid state (%s) — refusing to update on top of a damaged prior bundle for any release; inspect it, then move it aside yourself (mv '%s' '%s.old') and rerun; nothing was touched", linkPath, old.BundleDir, old.LayoutReason, old.BundleDir, old.BundleDir)}}
 	}
@@ -326,7 +243,6 @@ func Run(o Options) (res *Result, finalErr error) {
 		}
 	}
 
-	// ---- anonymous GitHub: the latest stable release ------------------
 	rel, err := fetchLatestRelease(o)
 	if err != nil {
 		return nil, fmt.Errorf("checking the latest release: %v", err)
@@ -349,10 +265,6 @@ func Run(o Options) (res *Result, finalErr error) {
 	bundleDir := filepath.Join(optDir, topName)
 	newBin := filepath.Join(bundleDir, binaryName)
 
-	// Already current: the preflight refusal above guarantees old is
-	// nil or LayoutValid here, so a recognized link whose prior bundle
-	// carries this exact release's tag means exactly one thing —
-	// already up to date. Nothing is downloaded, written, or removed.
 	if old != nil && old.Tag == newTag {
 		return &Result{
 			Already:      true,
@@ -365,15 +277,12 @@ func Run(o Options) (res *Result, finalErr error) {
 		}, nil
 	}
 
-	// Exclusive publication, pre-checked read-only before any download:
-	// an occupied bundle path is a manual decision, never a clobber.
 	if _, err := os.Lstat(bundleDir); err == nil {
 		return nil, &RefusedError{Reasons: []string{fmt.Sprintf("the bundle path %s already exists — refusing to overwrite it; inspect it, then move it aside yourself (mv '%s' '%s.old') or remove it, and rerun", bundleDir, bundleDir, bundleDir)}}
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("checking the bundle path %s: %v", bundleDir, err)
 	}
 
-	// ---- writes begin: staging under ~/opt, same filesystem ----------
 	if err := ensureDirComponents(home, optDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -390,10 +299,7 @@ func Run(o Options) (res *Result, finalErr error) {
 	if old != nil {
 		res.OldBundleDir = old.BundleDir
 	}
-	// The staging directory is this run's own private artifact. It is
-	// always removed with the same verified descent used everywhere
-	// else (never os.RemoveAll): on failure the warning is joined to
-	// the error, on success it becomes a notice.
+
 	defer func() {
 		if rerr := removeVerifiedTree(staging); rerr != nil {
 			warn := fmt.Sprintf("could not fully clean up this run's staging directory %s: %v — it was left in place; inspect it and remove it yourself", staging, rerr)
@@ -449,8 +355,7 @@ func Run(o Options) (res *Result, finalErr error) {
 		finalErr = &KitInvalidError{Problems: problems}
 		return
 	}
-	// The binary gets the executable bit for LATER, user-initiated use;
-	// this updater never executes it.
+
 	if err := os.Chmod(filepath.Join(topDir, binaryName), 0o755); err != nil {
 		finalErr = fmt.Errorf("setting the executable permission on the downloaded binary: %v", err)
 		return
@@ -471,14 +376,6 @@ func Run(o Options) (res *Result, finalErr error) {
 		return
 	}
 
-	// ---- previous bundle: always kept, never deleted ------------------
-	// Race-free tree deletion does not exist in Go's standard library:
-	// every verified removal is check-then-act on a name (no
-	// unlink-by-descriptor, no renameat2), so a same-UID concurrent
-	// writer can always swap a name in the window between the check and
-	// the removal. A previous bundle is user-managed state, so this
-	// updater never deletes it — it is kept and reported, with the
-	// removal left to the user once the new link is confirmed working.
 	if old != nil && old.BundleDir != bundleDir {
 		res.Notices = append(res.Notices, fmt.Sprintf("the previous bundle %s was kept — this updater never deletes a prior version (race-free deletion cannot be guaranteed with Go's standard-library APIs) and does not verify old bundle contents, so it offers no deletion command for it: once you have confirmed the new version runs via %s, inspect the old directory yourself and remove it yourself if you no longer want it", old.BundleDir, linkPath))
 	}

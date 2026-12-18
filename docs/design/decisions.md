@@ -243,7 +243,9 @@ that distinction is made explicit and kept current.
   are user-confirmed design decisions (still unimplemented): (1) a repo
   instruction that conflicts with the kit's Make-targets verification
   convention (e.g. a repo instruction naming a non-Make test command)
-  must **pause only that task's completion-verification step and ask a
+  must **pause only that task's completion-verification step — in the
+  shipped role flow, the post-implementation validation assessment
+  maestro delegates once to the validator — and ask a
   human**, offering a Make-wrapper option or an explicit opt-out as
   choices for the human to decide between — never a silent switch to the
   repo's command and never silently declaring the task verified against
@@ -325,8 +327,10 @@ that distinction is made explicit and kept current.
   full runbook-validation-guardrails approval chain for a runbook-named
   target, and a repo instruction naming a verification command other
   than the kit's own Make targets is a pause-and-ask-a-human case per
-  coding-policy reconciliation, never a direct substitute the agent
-  suggests running; by default, evidence is drawn from a repository's
+  coding-policy reconciliation — under the shipped role flow, a conflict
+  the validator reports in the check list it proposes, for the user's
+  decision, never a direct substitute the agent suggests running; by
+  default, evidence is drawn from a repository's
   own project documentation and source code unconditionally, with this
   OKF bundle consulted by default once a compatible agent-kit
   integration exists and any "ai-memory" or other external corpus

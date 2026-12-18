@@ -143,8 +143,12 @@ file:line/URI evidence, not prose). It outputs:
 - **Non-overwrite boundaries and safety constraints** from task
   authorization (from maestro).
 - **Actual acceptance criteria** — how the task will be verified:
-  - Script-based: script path:line, what it checks, who runs it
-    (maestro/human/none).
+  - Script-based: what the criterion needs shown, and the script or
+    entry point the request or the project's own declarations name
+    (path:line where known). The brief does not pre-discover the
+    exact validation commands or fix a runner: the delegated
+    validator discovers the applicable checks, and execution
+    follows the repository's rules and the operator's reservation.
   - Manual review: reviewer identity and scope.
   - None: advisor-only task.
 - **Stop signals and budget** — explicit conditions triggering
@@ -261,9 +265,13 @@ When a task begins:
      criteria.
 
 8. **Never run scripts.** If a brief references a script (Makefile
-   target, build command, test suite), name it (path:line) with side
-   effects and validation owner, but do not invoke it. Script execution
-   requires explicit task authorization.
+   target, build command, test suite), name it (path:line) with its
+   side effects and provenance, but do not invoke it. The brief fixes
+   no runner and pre-discovers no exact validation commands: the
+   delegated validator discovers the applicable checks, and
+   execution follows the repository's rules and the operator's
+   reservation. Script execution requires explicit task
+   authorization.
 
 ## Example navigational brief (illustrative)
 
@@ -280,7 +288,10 @@ Project instructions:
 Skills discovered (illustrative, not loaded):
 - component-tests (skills/component-tests/SKILL.md)
   Preconditions: requires Jest (check actual installation, not assumed)
-  Validation owner: maestro runs scripts/test-components.sh:5-7 (runs component unit tests; may have side effects)
+  Validation: scripts/test-components.sh:5-7 (runs component unit
+  tests; may have side effects) — declared check; the validator
+  discovers and proposes it, execution per the repo's rules and the
+  operator's reservation
   Status: discovered (illustrative; verify in actual project)
 
 Design system guidance:
@@ -296,7 +307,9 @@ Non-overwrite boundaries:
 
 Acceptance criteria:
 - Component renders with new variant
-- Tests pass: scripts/test-components.sh (maestro runs; maestro owns verification)
+- Tests pass: scripts/test-components.sh (declared check; the
+  validator discovers and proposes it — execution per the repo's
+  rules and the operator's reservation)
 
 Stop signals:
 - None currently; proceed.

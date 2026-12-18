@@ -9,10 +9,6 @@ import (
 	"strings"
 )
 
-// Validate checks the agent kit rooted at root and returns every problem it
-// finds; an empty result means the kit is valid. The kit is checked for
-// internal consistency only: validation says nothing about whether any
-// external harness would accept the kit's configuration.
 func Validate(root string) []error {
 	var errs []error
 
@@ -56,7 +52,6 @@ func Validate(root string) []error {
 	return errs
 }
 
-// checkBaseFile verifies that AGENTS.base.md exists and is non-empty.
 func checkBaseFile(root string) []error {
 	data, err := os.ReadFile(filepath.Join(root, "AGENTS.base.md"))
 	if err != nil {
@@ -71,7 +66,6 @@ func checkBaseFile(root string) []error {
 	return nil
 }
 
-// validateAgentSync checks the agentsync.yaml tier and target mapping.
 func validateAgentSync(cfg *AgentSync) []error {
 	var errs []error
 	if cfg.Version == nil {
@@ -109,7 +103,6 @@ func validateAgentSync(cfg *AgentSync) []error {
 	return errs
 }
 
-// mappedTiers returns the set of tiers granted by at least one tool rule.
 func mappedTiers(cfg *AgentSync) map[string]bool {
 	granted := make(map[string]bool)
 	for _, rule := range cfg.Tools {
@@ -122,9 +115,6 @@ func mappedTiers(cfg *AgentSync) map[string]bool {
 	return granted
 }
 
-// validateTargets checks every target entry: names must be kebab-case, tier
-// keys must be enumerated tiers, and enabled entries need a real model and a
-// tier that the tools mapping actually grants.
 func validateTargets(cfg *AgentSync) []error {
 	if cfg.Targets == nil {
 		return nil
@@ -158,15 +148,11 @@ func validateTargets(cfg *AgentSync) []error {
 	return errs
 }
 
-// isPlaceholderModel reports whether a model string is an illustrative
-// placeholder rather than a real model ID.
 func isPlaceholderModel(model string) bool {
 	upper := strings.ToUpper(model)
 	return strings.Contains(upper, "PLACEHOLDER") || strings.HasPrefix(upper, "REPLACE_WITH")
 }
 
-// validateRole checks one role file: name, description, tier, capabilities,
-// and skill references (including that referenced skills exist).
 func validateRole(root string, role *RoleFile, skillDirs map[string]bool) []error {
 	var errs []error
 	fm := role.Frontmatter
@@ -204,9 +190,7 @@ func validateRole(root string, role *RoleFile, skillDirs map[string]bool) []erro
 			add("skill reference %q must be kebab-case", skillRef)
 			continue
 		}
-		// Defense in depth: kebab-case already excludes separators, but
-		// references still resolve through safeJoin so they can never
-		// traverse outside the kit.
+
 		skillPath, err := safeJoin(root, "skills/"+skillRef+"/SKILL.md")
 		if err != nil {
 			add("skill reference %q is unsafe: %v", skillRef, err)
@@ -249,9 +233,6 @@ func validateSkill(skill *SkillFile) []error {
 	return errs
 }
 
-// validateHooks checks every entry of the hooks.yaml list: its on event, run
-// command (one of the kit's Make targets, or a safe existing script inside
-// the kit), and blocking flag. Nothing is ever executed.
 func validateHooks(root string, hooks []Hook) []error {
 	var errs []error
 	for i, hook := range hooks {
@@ -264,8 +245,7 @@ func validateHooks(root string, hooks []Hook) []error {
 		case run == "":
 			errs = append(errs, fmt.Errorf("%s: run is required", where))
 		case makeCommandSet[run]:
-			// The kit contract: hooks only call Make targets. There is no
-			// path to resolve and nothing is executed in Phase 1.
+
 		default:
 			scriptPath, err := safeJoin(root, run)
 			if err != nil {
@@ -281,8 +261,6 @@ func validateHooks(root string, hooks []Hook) []error {
 	return errs
 }
 
-// sortedKeys returns the sorted keys of a string-keyed map so that reported
-// errors are deterministic.
 func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
 	for key := range m {

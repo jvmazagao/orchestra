@@ -1,11 +1,5 @@
 package orchestraupdate
 
-// End-to-end Run tests against a local HTTPS test server shaped like
-// GitHub's release endpoints, with a temporary HOME. No real network,
-// no real home, no binary ever executed. Failure paths assert both
-// what changed (nothing unexpected) and what survived (the old link,
-// the old bundle, pre-existing files).
-
 import (
 	"archive/tar"
 	"crypto/sha256"
@@ -25,7 +19,6 @@ const (
 	testGoarch = "arm64"
 )
 
-// updateOpts wires a test home into the server's base options.
 func updateOpts(base Options, home, path string) Options {
 	base.Home = home
 	base.Goos = testGoos
@@ -42,9 +35,6 @@ func isRefused(err error) (*RefusedError, bool) {
 	return nil, false
 }
 
-// tarballForFiles builds a bundle tarball for an arbitrary inner file
-// set (never including SHA256SUMS), with a stage manifest computed over
-// exactly those files.
 func tarballForFiles(t *testing.T, tag string, files map[string]string) []byte {
 	t.Helper()
 	top := bundleDirName(tag, testGoos, testGoarch)
@@ -114,7 +104,7 @@ func TestUpdateSwapsLinkAndKeepsOldBundle(t *testing.T) {
 	if got, rerr := os.Readlink(filepath.Join(linkDir, binaryName)); rerr != nil || got != newBin {
 		t.Fatalf("link = %q (err=%v), want %q", got, rerr, newBin)
 	}
-	// The previous bundle is always kept — never deleted by the updater.
+
 	checkLstat(t, oldDir, lstatShape{dir: true})
 	checkLstat(t, filepath.Join(oldDir, binaryName), lstatShape{regular: true})
 	if !hasNotice(res, "was kept") {
@@ -135,7 +125,7 @@ func TestUpdateAlreadyUpToDate(t *testing.T) {
 	if !res.Already || res.Tag != "v0.9.1" {
 		t.Fatalf("Result = %+v, want already-up-to-date v0.9.1", res)
 	}
-	// Nothing changed: the link still points at the existing bundle.
+
 	if got, rerr := os.Readlink(filepath.Join(linkDir, binaryName)); rerr != nil || got != filepath.Join(oldDir, binaryName) {
 		t.Fatalf("link = %q (err=%v), want %q", got, rerr, filepath.Join(oldDir, binaryName))
 	}
@@ -153,9 +143,7 @@ func TestUpdateRefusesDamagedPriorBundle(t *testing.T) {
 	t.Run("different latest tag", func(t *testing.T) {
 		home := realTemp(t)
 		oldDir := installFakeBundle(t, home, "v0.8.0", true)
-		// Damage the recognized prior bundle after the link was made:
-		// the kit marker is gone, so the layout check fails while the
-		// link still points into the bundle.
+
 		if err := os.Remove(filepath.Join(oldDir, kitDirName, kitMarkerName)); err != nil {
 			t.Fatalf("remove the kit marker: %v", err)
 		}
@@ -356,8 +344,7 @@ func TestUpdateRefusesForeignAssetURL(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "not allowlisted") {
 		t.Fatalf("Run error = %v, want a host-allowlist refusal", err)
 	}
-	// Run creates ~/opt for staging and removes the scratch when it
-	// refuses, so opt exists but holds no new bundle and no staging.
+
 	noStagingLeft(t, home)
 }
 
@@ -373,7 +360,7 @@ func TestUpdateRefusesExistingBundleTarget(t *testing.T) {
 	if !ok || !strings.Contains(strings.Join(refused.Reasons, "; "), "already exists") {
 		t.Fatalf("Run error = %v, want an existing-target refusal", err)
 	}
-	// The old link keeps working and nothing else changed.
+
 	oldBin := filepath.Join(home, "opt", "orchestra-v0.8.0-darwin-arm64", binaryName)
 	if got, rerr := os.Readlink(filepath.Join(home, ".local", "bin", binaryName)); rerr != nil || got != oldBin {
 		t.Fatalf("the old link was touched: now %q (err=%v)", got, rerr)
@@ -405,11 +392,7 @@ func TestUpdateTarballChecksumMismatchLeavesOldLinkWorking(t *testing.T) {
 
 func TestUpdateStageChecksumMismatchRefuses(t *testing.T) {
 	home := realTemp(t)
-	// A tarball whose payload was tampered with while its inner stage
-	// manifest still carries the ORIGINAL checksums: the tarball-level
-	// hash is fine (it is computed over these very bytes), so only the
-	// per-file stage verification can catch the drift — and it must,
-	// before kit validation is ever consulted on the tampered kit.
+
 	files, origSums := bundlePayload("v0.9.1")
 	tamperedFiles := make(map[string]string, len(files))
 	for k, v := range files {
@@ -428,8 +411,7 @@ func TestUpdateStageChecksumMismatchRefuses(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "mismatch") {
 		t.Fatalf("Run error = %v, want a stage-manifest mismatch refusal", err)
 	}
-	// Run creates ~/opt for staging and removes the scratch when it
-	// refuses, so opt exists but holds no new bundle and no staging.
+
 	noStagingLeft(t, home)
 }
 
@@ -440,8 +422,7 @@ func TestUpdateInvalidKitInsideBundleRefuses(t *testing.T) {
 	for k, v := range files {
 		badKit[k] = v
 	}
-	// A role whose frontmatter name mismatches its file name fails
-	// kit.Validate.
+
 	badKit[kitDirName+"/roles/maestro.md"] = "---\nname: someone-else\ndescription: Mismatched.\nmodel_tier: maestro\ncapabilities:\n  - read\n---\nBody.\n"
 	tarball := tarballForFiles(t, "v0.9.1", badKit)
 	base, _ := newReleaseServer(t, releaseFixture{tag: "v0.9.1", tarball: tarball})
@@ -450,8 +431,7 @@ func TestUpdateInvalidKitInsideBundleRefuses(t *testing.T) {
 	if !errors.As(err, &invalid) {
 		t.Fatalf("Run error = %v, want a KitInvalidError", err)
 	}
-	// Run creates ~/opt for staging and removes the scratch when it
-	// refuses, so opt exists but holds no new bundle and no staging.
+
 	noStagingLeft(t, home)
 }
 
@@ -501,7 +481,7 @@ func hasNotice(res *Result, needle string) bool {
 
 func TestUpdateRefusesPATHShadow(t *testing.T) {
 	home := realTemp(t)
-	// An unrelated, earlier 'orchestra' command on PATH.
+
 	foreignBin := realTemp(t)
 	if err := os.WriteFile(filepath.Join(foreignBin, binaryName), []byte("x"), 0o755); err != nil {
 		t.Fatalf("write foreign: %v", err)

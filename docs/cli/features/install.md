@@ -3,21 +3,23 @@ type: Reference
 title: install — the orchestra install command (opencode and claude)
 description: >-
   The orchestra install command for OpenCode and Claude Code
-  user-global installs: fixed roles and starter skills, model prompts
-  for new OpenCode agents only, preflight refusals, backups with
-  best-effort rollback, and the PARTIAL best-effort contract for
-  install claude.
+  user-global installs: fixed roles and starter skills with the
+  --skills selection and its saved per-environment state, model
+  prompts for new OpenCode agents only, preflight refusals, backups
+  with best-effort rollback, and the PARTIAL best-effort contract
+  for install claude.
 tags: [orchestra, cli, install, opencode, claude-code]
 ---
 
 # install
 
-`orchestra install opencode --global [--kit path] [--dry-run]`
-`orchestra install claude --global [--kit path] [--dry-run]`
+`orchestra install opencode --global [--kit path] [--dry-run] [--skills selection]`
+`orchestra install claude --global [--kit path] [--dry-run] [--skills selection]`
 
 Copies the kit's fixed roles (7: maestro, ranger, designer, builder,
-researcher, scout, validator) and starter skills (18) into one
-harness's user-global configuration. `--global` is required and is
+researcher, scout, validator) and the selected starter skills
+(ten in the catalog) into one harness's user-global
+configuration. `--global` is required and is
 the only scope — only user-global configuration is written; project
 definitions may be inspected read-only for override warnings but are
 never changed. The kit is re-validated first; an invalid kit installs
@@ -27,10 +29,105 @@ error (exit 2).
 Both commands share the kit resolver and exit-code conventions
 ([index.md](index.md)); the harnesses differ below.
 
+## Starter-skill selection
+
+Both commands compose the same fixed catalog of ten starter
+skills and resolve one selection the same way: the mandatory
+**context-task**, always installed and never a choice, plus five
+selectable groups — **Workflow**
+(commit-pr), **Stack** (react, python, go), **Research**
+(web-research, docs-research, papers-research — one indivisible
+group: all three or none), **Docs** (project-docs), and **Writing**
+(no-ai-slop). Skill prose, grants, and licenses live in the
+[contributing catalog](../../contributing.md#the-starter-skill-catalog).
+
+- **Resolution, fail-closed.** An explicit selection — the `--skills`
+  flag or the guided menu's prompt — always wins; without one, the
+  selection saved under the harness root applies; with neither, the
+  legacy default selects all ten, byte-identical to a
+  pre-selection install — so a machine installed before selection
+  existed keeps every starter skill in the catalog. A selection
+  state that exists but cannot be read or validated refuses the run,
+  even under `--dry-run` — including one saved by an older kit that
+  names a starter skill since retired from the catalog.
+- **`--skills`: `none` | `all` | ids.** `none` installs context-task
+  alone; `all` installs every starter skill; anything else is a
+  comma-separated list of exact starter skill ids, whitespace
+  around commas ignored, context-task always included and never
+  needing to be named. The research trio is indivisible — name all
+  three or none; a partial research selection is an error naming
+  the rule, never silently completed, and so are an unknown id, a
+  repeat, or an empty element between commas (exit 2). An omitted
+  flag is never an implicit `none`: it resolves the saved selection,
+  else the legacy default. An explicitly empty value is not an
+  omission — `--skills=` is a usage error (exit 2).
+- **The guided menu asks once.** Both install flows in
+  [interactive](interactions/interactive.md) ask the starter-skills
+  question once, before the plan: context-task is printed as
+  required above the rows and is never a toggle, every other skill
+  is a row carrying its own frontmatter description, and the
+  research trio is ONE row. A saved selection prepopulates the
+  rows; with none saved, nothing is preselected and a notice names
+  the kept-but-not-enabled state of anything already on disk. An
+  empty answer is a real answer — context-task alone — and the same
+  selection feeds the preview and the apply.
+- **The saved state.** `<root>/.orchestra/skills-selection.json`
+  under each harness's own root, separate from the install
+  manifest. Only an explicit selection is ever recorded, and only
+  by the confirmed run — a `--dry-run` writes nothing, a cancelled
+  run writes nothing, and a run that merely obeyed a saved state
+  or the legacy default never rewrites the file; identical bytes
+  plan no write at all. Under an unsafe root anchor, install
+  claude refuses an explicit selection it could never record
+  rather than silently saving nothing.
+- **Unselected means kept, not enabled.** An unselected skill is
+  never copied; an existing directory at its path is kept but not
+  enabled — nothing copied, overwritten, or removed, contents
+  never read — with a warning naming how to enable it. The
+  generated agents narrow to the selection: OpenCode allowlists
+  and Claude preloads carry only the selected skills. Kept is not
+  revoked — selection governs what this kit writes and grants, not
+  what a harness can still discover under its own skills
+  directory.
+- **Later commands obey it.** [models](models.md) accepts no
+  `--skills` (exit 2), recomposes under the saved selection, and
+  never re-enables — rerun an install with a selection to
+  reconfigure. [uninstall](uninstall.md) never touches the skills
+  directories or the selection state, so a later install resolves
+  the same selection again.
+- **Retired starter skills fail closed, with an explicit-flag
+  recovery.** No automatic migration exists: a saved selection naming
+  a starter skill retired from the catalog refuses the no-flag
+  install, `models`, and the guided menu alike. An explicit
+  `--skills` value is parsed before any saved state is read, so the
+  recovery is a rerun with one — `orchestra install opencode
+  --global --skills all` (or the same form for `install claude`),
+  `--skills none` (the mandatory `context-task` alone), or a
+  comma-separated list — previewed first with `--dry-run`, then run
+  without it to apply and re-record the state. `install claude` is
+  non-interactive throughout; `install opencode` may still prompt
+  for new agents' models. Skill directories the catalog no longer
+  names are never deleted by any of these commands: the generated
+  grants and preloads narrow to the catalog, not a runtime
+  revocation of files already on disk.
+
+([`cmd/agentsync/main.go`](../../../cmd/agentsync/main.go) —
+`runInstall`, `runInstallClaude`, `parseSkillsFlag`; the catalog and
+groups:
+[`internal/skillselection/catalog.go`](../../../internal/skillselection/catalog.go);
+the strict state:
+[`internal/skillselection/state.go`](../../../internal/skillselection/state.go);
+resolution, narrowing, and the state write — `resolveSelection`,
+`planSelectionState` — in
+[`internal/opencodeinstall/install.go`](../../../internal/opencodeinstall/install.go)
+and
+[`internal/claudeinstall/install.go`](../../../internal/claudeinstall/install.go).)
+
 ## install opencode
 
-([`main.go`](../../../cmd/agentsync/main.go):919-949, :1179-1212,
-:1273-1306; detail guide:
+([`main.go`](../../../cmd/agentsync/main.go):968-1005 (runInstall —
+flags, the `--skills` parse, exit 2 on a bad value), :1248-1287 (the
+shared install/models seam); detail guide:
 [../../opencode-global-install.md](../../opencode-global-install.md))
 
 - **Root:** `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is set
@@ -39,8 +136,8 @@ Both commands share the kit resolver and exit-code conventions
 - **Environment refusal:** `OPENCODE_CONFIG` or
   `OPENCODE_CONFIG_CONTENT` set refuses the run (exit 1) — OpenCode
   would read a different config than the one this command manages.
-- Writes 7 agent files `<root>/agents/<id>.md` and 18 starter skills
-  `<root>/skills/<id>`.
+- Writes 7 agent files `<root>/agents/<id>.md` and the selected
+  starter skills `<root>/skills/<id>`.
 - **Models — conditional interactivity.** No implicit model is ever
   chosen for a new agent: install prompts **only new agents** (whose
   global file does not exist) for an explicit choice; an existing
@@ -64,10 +161,12 @@ Both commands share the kit resolver and exit-code conventions
   automatically — each changed legacy file pre-checked, backed up
   uniquely, replaced atomically with the original mode, and rolled
   back on failure.
-- **Skills:** existing starter skill directories are preserved
-  untouched — contents never read, compared, or overwritten; only a
-  missing starter skill is created. A non-directory entry at a
-  starter skill path refuses the run.
+- **Skills:** existing directories at selected starter skill paths
+  are preserved untouched — contents never read, compared, or
+  overwritten; only a missing selected skill is created. An
+  existing directory the selection excludes is kept but not
+  enabled, with a warning naming it. A symlink or non-directory
+  entry at any starter skill path refuses the run.
 - **Preflight collisions refuse the run** — nothing is written and
   nothing pre-existing is modified; clean up first, then rerun:
   agents defined inline in the global config (including the legacy
@@ -83,8 +182,9 @@ Both commands share the kit resolver and exit-code conventions
 
 ## install claude
 
-([`main.go`](../../../cmd/agentsync/main.go):961-982, :988-1064; detail
-guide:
+([`main.go`](../../../cmd/agentsync/main.go):1016-1043
+(runInstallClaude — non-interactive, `--skills` parsed and never
+prompted), :1076-1246 (claudeInstallCore); detail guide:
 [../../claude-code-global-install.md](../../claude-code-global-install.md))
 
 - **Root:** `~/.claude` only; no environment override is honored.
@@ -92,12 +192,14 @@ guide:
   but are never changed; `~/.claude/settings.json` is never read or
   written. No default agent is configured (invoke explicitly,
   e.g. `claude --agent maestro`).
-- **Non-interactive:** every generated agent carries
-  `model: "inherit"`; no model is enumerated or prompted for.
+- **Non-interactive — `--skills` included:** every generated agent
+  carries `model: "inherit"`; no model is enumerated or prompted
+  for, and `--skills` parses a selection without ever opening a
+  prompt — the guided menu is the only interactive skills surface.
   `--dry-run` prints the full plan and writes nothing — no prompts at
   all.
 - Writes the same 7 fixed roles into `~/.claude/agents/<id>.md` and
-  the same 18 starter skills into `~/.claude/skills/<id>/`. Claude
+  the selected starter skills into `~/.claude/skills/<id>/`. Claude
   Code identifies agents by frontmatter name, so preflight scans the
   agents tree read-only (never following symlinks) for same-name
   definitions; a safe collision is backed up and replaced (an agent
@@ -124,10 +226,10 @@ guide:
 | Code | Meaning |
 |---|---|
 | 0 | Success, or a dry-run plan printed. For `install claude` this **includes a PARTIAL best-effort run**, reported explicitly, never as complete. |
-| 1 | Invalid kit; compose failure; safety refusal (unsafe environment, non-interactive input where a prompt is required, write failure rolled back and restored). |
-| 2 | Usage error — including a kit source that cannot be resolved. |
+| 1 | Invalid kit; compose failure; safety refusal (unsafe environment, non-interactive input where a prompt is required, an unreadable or invalid saved skills selection, write failure rolled back and restored). |
+| 2 | Usage error — including a kit source that cannot be resolved and an invalid `--skills` value. |
 
-([`main.go`](../../../cmd/agentsync/main.go):538-548)
+([`main.go`](../../../cmd/agentsync/main.go):574-584)
 
 ## The install manifest
 
@@ -145,9 +247,11 @@ agent (the files are proven to be this kit's composition);
 `models opencode` re-records all seven with their final bytes;
 Claude records only the agents actually written, preserving prior
 records verbatim
-([`internal/opencodeinstall/install.go`](../../../internal/opencodeinstall/install.go):1411-1497;
-[`internal/opencodeinstall/update.go`](../../../internal/opencodeinstall/update.go):403-473;
-[`internal/claudeinstall/install.go`](../../../internal/claudeinstall/install.go):2381-2457).
+([`internal/opencodeinstall/install.go`](../../../internal/opencodeinstall/install.go):1612,
+:1688;
+[`internal/opencodeinstall/update.go`](../../../internal/opencodeinstall/update.go):437;
+[`internal/claudeinstall/install.go`](../../../internal/claudeinstall/install.go):2625,
+:2695).
 This bookkeeping is what a later
 [`uninstall`](uninstall.md) attributes through — trusted
 user-local records, never an authorization boundary

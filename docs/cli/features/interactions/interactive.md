@@ -5,8 +5,9 @@ description: >-
   The orchestra interactive menu — the `orchestra interactive`
   command and a bare `orchestra`: the guided menu over install,
   models, uninstall, and update, its terminal requirements and
-  TERM=dumb refusal, the plan-confirm-apply ordering, and the exact
-  scoped cancellation semantics.
+  TERM=dumb refusal, the starter-skills question both install flows
+  ask, the plan-confirm-apply ordering, and the exact scoped
+  cancellation semantics.
 tags: [orchestra, cli, interactive, huh, reference]
 ---
 
@@ -77,9 +78,13 @@ Every writing flow crosses the same seam
 For the OpenCode install and models flows, the model choices are
 collected **once** and the same map feeds both the preview and the
 apply — the user is never asked to select anything twice
-(:130-140). Update has no dry run and the flow invents none: one
+(:130-140). Both install flows also collect the starter-skill
+selection **once**, before the plan — an explicit selection that
+feeds the dry-run preview and the real pass unchanged
+([`interactive.go`](../../../../cmd/agentsync/interactive.go):381-426,
+:428-450). Update has no dry run and the flow invents none: one
 explicit network confirmation, then the exact `update` core
-(:260-274).
+(:292-306).
 
 ## Cancellation — scoped, stated exactly
 
@@ -95,16 +100,31 @@ an apply confirm is the same clean exit.
 
 ## The flows
 
-- **install** — pick the harness first (:156-169).
+- **install** — pick the harness first (:173-188).
+  - Both flows ask the **starter-skills question** once, after any
+    model prompts: the mandatory context-task is printed as
+    required above the rows and is never a toggle, every other
+    starter skill is a row carrying its own description, and the
+    three research skills are ONE row. A saved selection
+    prepopulates the rows; with none saved nothing is preselected
+    and a notice names the kept-but-not-enabled state of any skill
+    already on disk — an empty answer is a real answer,
+    context-task alone, and a saved state that cannot be read
+    fails closed before the form ever renders (:381-395). The same
+    explicit selection feeds the preview and the apply. The direct
+    commands never prompt for skills — `--skills` on either
+    install command parses a value and stays non-interactive,
+    Claude included.
   - *OpenCode:* only the **new** agents (existing files keep their
     own models and are never offered) are offered in a multiselect;
     an empty selection cancels; a partial one fails closed naming
     the unchosen agents — every new agent needs an explicit model
-    (:284-311). Each chosen agent gets a searchable model select,
-    the review lines print, then plan → confirm → apply
-    (:194-212).
-  - *Claude:* no prompts at all — every generated agent carries
-    `model: inherit` — just plan → confirm → apply (:171-186).
+    (:308-343). Each chosen agent gets a searchable model select,
+    the review lines print, then plan → confirm → apply with the
+    same models and the same skills selection (:222-244).
+  - *Claude:* the starter-skills question, then plan → confirm →
+    apply — no model prompts at all; every generated agent carries
+    `model: inherit` (:190-212).
 - **models** — requires all seven agents installed (an agent with
   no installed model fails closed, pointing at `install` first,
   :321-326). A multiselect asks which agents' models change;
@@ -120,7 +140,7 @@ an apply confirm is the same clean exit.
   The contract being applied is
   [features/uninstall.md](../../features/uninstall.md).
 - **update** — one network confirmation, then the exact `update`
-  core (:260-274).
+  core (:292-306).
 
 ## Fail-closed posture
 
@@ -128,6 +148,9 @@ Every flow fails closed rather than guessing: a model catalog
 that cannot be listed or parsed is an error, an empty catalog is
 refused
 ([`internal/terminalui/ui.go`](../../../../internal/terminalui/ui.go):200-207),
+a saved starter-skill selection that cannot be read or validated
+fails closed before the skills form ever renders
+([`cmd/agentsync/interactive.go`](../../../../cmd/agentsync/interactive.go):381-395),
 and operational failures exit 1. Nothing interactive ever writes
 before its confirm.
 

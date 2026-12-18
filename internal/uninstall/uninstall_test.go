@@ -16,20 +16,6 @@ import (
 	"agentkit/internal/installmanifest"
 )
 
-// Unit tests for the harness uninstall: read-only planning refusals
-// (hostile manifest state, symlinked directories, legacy files without
-// a manifest), the plan's zero-write guarantee, the apply-time
-// preflight, backup-by-rename with the metadata sidecar, the manifest
-// dropping exactly the moved records, and the mid-sequence rollback.
-//
-// Every root is a temporary directory resolved to its real path,
-// because macOS temporary roots sit behind the /var symlink the
-// root-down ancestor check rightly refuses — the same convention the
-// updater's fixtures use.
-
-// realTemp returns a temporary directory whose every component is a
-// real directory, so the uninstaller's root-down ancestor checks pass
-// the way they would under a real HOME.
 func realTemp(t *testing.T) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -39,12 +25,8 @@ func realTemp(t *testing.T) string {
 	return dir
 }
 
-// fixtureTime is the fixed clock every deterministic test uses, so
-// backup directory names are predictable:
-// <root>/.orchestra/backups/uninstall/20261217-093000.<attempt>.
 var fixtureTime = time.Date(2026, 12, 17, 9, 30, 0, 0, time.UTC)
 
-// fixtureOpts builds options over root with the fixture clock.
 func fixtureOpts(harness, root string) Options {
 	return Options{
 		Harness: harness,
@@ -53,16 +35,12 @@ func fixtureOpts(harness, root string) Options {
 	}
 }
 
-// fixtureStamp is the backup-name stamp fixtureTime formats to.
 const fixtureStamp = "20261217-093000"
 
-// bodyFor is one agent file's body. The marker lets tests prove no
-// file CONTENT ever leaks into a plan, a result, or a sidecar.
 func bodyFor(id string) string {
 	return fmt.Sprintf("%s agent body BODY-MARKER do not print\n", id)
 }
 
-// writeFileT writes content at path with the exact mode.
 func writeFileT(t *testing.T, path, content string, mode os.FileMode) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -73,8 +51,6 @@ func writeFileT(t *testing.T, path, content string, mode os.FileMode) {
 	}
 }
 
-// seedAgents writes agents/<id>.md for every id under root and
-// returns each file's absolute path.
 func seedAgents(t *testing.T, root string, ids []string) map[string]string {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(root, "agents"), 0o755); err != nil {
@@ -89,10 +65,6 @@ func seedAgents(t *testing.T, root string, ids []string) map[string]string {
 	return paths
 }
 
-// writeManifestState writes the .orchestra install manifest
-// recording the CURRENT bytes of the given agents' files — exactly
-// the records the installer's writer leaves — and returns the exact
-// bytes written.
 func writeManifestState(t *testing.T, root, harness string, ids []string) []byte {
 	t.Helper()
 	recs := make([]installmanifest.AgentRecord, 0, len(ids))
@@ -112,7 +84,6 @@ func writeManifestState(t *testing.T, root, harness string, ids []string) []byte
 	return raw
 }
 
-// seedHarness writes agents files plus their manifest under root.
 func seedHarness(t *testing.T, root, harness string, ids []string) map[string]string {
 	t.Helper()
 	paths := seedAgents(t, root, ids)
@@ -120,9 +91,6 @@ func seedHarness(t *testing.T, root, harness string, ids []string) map[string]st
 	return paths
 }
 
-// allPaths lists every path under root, relative and slash-separated,
-// sorted — the before/after shape the installer tests use to prove a
-// run wrote nothing.
 func allPaths(t *testing.T, root string) []string {
 	t.Helper()
 	var out []string
@@ -144,9 +112,6 @@ func allPaths(t *testing.T, root string) []string {
 	return out
 }
 
-// errText renders err's full text including any RefusedError reasons —
-// the same text the CLI prints for a refused uninstall, where Error()
-// itself carries only the count, matching the installers' shape.
 func errText(err error) string {
 	full := err.Error()
 	var refused *RefusedError
@@ -156,8 +121,6 @@ func errText(err error) string {
 	return full
 }
 
-// wantRefusal asserts err is non-nil, its full text mentions want, and
-// — for a refusal — it is never accompanied by a plan.
 func wantRefusal(t *testing.T, err error, plan *Plan, want string) {
 	t.Helper()
 	if err == nil {
@@ -171,7 +134,6 @@ func wantRefusal(t *testing.T, err error, plan *Plan, want string) {
 	}
 }
 
-// planNote reports whether plan's notes contain want.
 func planNote(plan *Plan, want string) bool {
 	for _, note := range plan.Notes {
 		if strings.Contains(note, want) {
@@ -192,7 +154,7 @@ func TestPrepareRejectsBadOptions(t *testing.T) {
 
 func TestPrepareMissingRootIsNoop(t *testing.T) {
 	base := realTemp(t)
-	root := filepath.Join(base, "opencode") // absent, but a real base
+	root := filepath.Join(base, "opencode")
 	plan, err := Prepare(fixtureOpts(installmanifest.HarnessOpencode, root))
 	if err != nil {
 		t.Fatalf("a missing harness root is a no-op, not a failure: %v", err)
@@ -235,7 +197,7 @@ func TestPrepareRefusesSymlinkedAncestor(t *testing.T) {
 
 func TestPrepareRefusesSymlinkedRootAndAgentsDir(t *testing.T) {
 	base := realTemp(t)
-	// The root itself is a symlink.
+
 	decoy := filepath.Join(base, "decoy-root")
 	if err := os.MkdirAll(decoy, 0o755); err != nil {
 		t.Fatal(err)
@@ -250,7 +212,6 @@ func TestPrepareRefusesSymlinkedRootAndAgentsDir(t *testing.T) {
 		t.Errorf("the refusal must name the symlinked root %s: %s", rootLink, full)
 	}
 
-	// The agents directory under an otherwise real root is a symlink.
 	root := filepath.Join(base, "opencode")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
@@ -282,9 +243,7 @@ func TestPrepareNoManifestWithLegacyAgentsRefuses(t *testing.T) {
 		plan, err := Prepare(fixtureOpts(tc.harness, root))
 		wantRefusal(t, err, plan, "no install manifest is recorded")
 		full := errText(err)
-		// The refusal names the correct reinstall command — but
-		// never as a harmless step: reinstalling replaces agent
-		// files, so the user is directed to review first.
+
 		if !strings.Contains(full, tc.command) {
 			t.Errorf("the refusal must name the reinstall command %s: %s", tc.command, full)
 		}
@@ -308,13 +267,8 @@ func TestPrepareNoManifestWithLegacyAgentsRefuses(t *testing.T) {
 	}
 }
 
-// TestPrepareNoManifestRefusesSymlinkAndDirectoryCandidates pins the
-// no-manifest rule across candidate FORMS: a symlink or a directory
-// squatting on a fixed-role path is as unattributable as a regular
-// file, and none of them may fall through to the no-op a regular-only
-// scan would allow.
 func TestPrepareNoManifestRefusesSymlinkAndDirectoryCandidates(t *testing.T) {
-	// A symlink candidate.
+
 	base := realTemp(t)
 	root := filepath.Join(base, "opencode")
 	if err := os.MkdirAll(filepath.Join(root, "agents"), 0o755); err != nil {
@@ -340,7 +294,6 @@ func TestPrepareNoManifestRefusesSymlinkAndDirectoryCandidates(t *testing.T) {
 		t.Errorf("the decoy behind the symlink was touched: err=%v", rerr)
 	}
 
-	// A directory candidate.
 	root = realTemp(t)
 	dirCandidate := filepath.Join(root, "agents", "maestro.md")
 	if err := os.MkdirAll(dirCandidate, 0o755); err != nil {
@@ -378,8 +331,7 @@ func TestPrepareRefusesWrongHarnessManifest(t *testing.T) {
 }
 
 func TestPrepareRefusesForeignRecords(t *testing.T) {
-	// A path that is not agents/<id>.md is not a file this kit's
-	// installer writes.
+
 	root := realTemp(t)
 	seedHarness(t, root, installmanifest.HarnessOpencode, []string{"maestro"})
 	raw := "{\n  \"schema\": 1,\n  \"harness\": \"opencode\",\n  \"agents\": [\n    {\n      \"id\": \"maestro\",\n      \"path\": \"docs/maestro.md\",\n      \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n      \"bytes\": 3\n    }\n  ]\n}\n"
@@ -387,7 +339,6 @@ func TestPrepareRefusesForeignRecords(t *testing.T) {
 	plan, err := Prepare(fixtureOpts(installmanifest.HarnessOpencode, root))
 	wantRefusal(t, err, plan, "not a file this kit's installer writes")
 
-	// An ID outside the closed fixed set is equally foreign.
 	root = realTemp(t)
 	seedAgents(t, root, []string{"maestro"})
 	writeManifestState(t, root, installmanifest.HarnessOpencode, []string{"maestro"})
@@ -451,7 +402,7 @@ func TestPrepareRefusesSymlinkedBookkeepingDir(t *testing.T) {
 func TestPrepareReportsAbsentRecords(t *testing.T) {
 	root := realTemp(t)
 	paths := seedHarness(t, root, installmanifest.HarnessClaude, []string{"maestro", "ranger", "builder", "scout"})
-	// scout's file is gone: a reported absent, never an error.
+
 	if err := os.Remove(paths["scout"]); err != nil {
 		t.Fatal(err)
 	}
@@ -483,24 +434,16 @@ func TestPrepareReportsAbsentRecords(t *testing.T) {
 	}
 }
 
-// TestPrepareRefusesModifiedRecordedAgent pins the drift contract: a
-// recorded file whose bytes were edited after the install that
-// recorded it BLOCKS the whole scope — the clean, fully owned files
-// are not moved either — and the refusal names the modified file. The
-// tree survives exactly, bytes and modes, and a fully owned second
-// harness stays untouched: one harness's refusal never reaches the
-// other's root.
 func TestPrepareRefusesModifiedRecordedAgent(t *testing.T) {
 	root := realTemp(t)
 	paths := seedHarness(t, root, installmanifest.HarnessOpencode, []string{"maestro", "ranger", "builder"})
-	// ranger keeps a stricter mode: even untouched, it must survive
-	// with the mode intact.
+
 	if err := os.Chmod(paths["ranger"], 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// builder was edited after the install recorded it.
+
 	writeFileT(t, paths["builder"], "edited builder body BODY-MARKER\n", 0o644)
-	// A second, fully owned harness root must not be touched at all.
+
 	otherRoot := realTemp(t)
 	seedHarness(t, otherRoot, installmanifest.HarnessClaude, []string{"maestro"})
 	otherBefore := allPaths(t, otherRoot)
@@ -514,7 +457,7 @@ func TestPrepareRefusesModifiedRecordedAgent(t *testing.T) {
 	if after := allPaths(t, root); !reflect.DeepEqual(before, after) {
 		t.Errorf("the refusal wrote something:\nbefore=%v\nafter=%v", before, after)
 	}
-	// The clean files keep their exact bytes, and ranger its mode.
+
 	data, err := os.ReadFile(paths["maestro"])
 	if err != nil || string(data) != bodyFor("maestro") {
 		t.Errorf("the clean maestro was touched: err=%v", err)
@@ -528,13 +471,8 @@ func TestPrepareRefusesModifiedRecordedAgent(t *testing.T) {
 	}
 }
 
-// TestPrepareRefusesUnrecordedCandidateWithManifest pins the
-// unrecorded-candidate rule over a PARTIAL manifest: a fixed-role
-// path that exists while the manifest records other agents is
-// unrecognized, whatever its form — regular file, symlink, or
-// directory — and it blocks the whole scope before anything moves.
 func TestPrepareRefusesUnrecordedCandidateWithManifest(t *testing.T) {
-	// A regular file the manifest does not record.
+
 	root := realTemp(t)
 	seedHarness(t, root, installmanifest.HarnessOpencode, []string{"maestro"})
 	decoyPath := filepath.Join(root, "agents", "ranger.md")
@@ -550,7 +488,6 @@ func TestPrepareRefusesUnrecordedCandidateWithManifest(t *testing.T) {
 		t.Errorf("the refusal wrote something:\nbefore=%v\nafter=%v", before, after)
 	}
 
-	// A symlink squatting on an unrecorded candidate name.
 	root = realTemp(t)
 	seedHarness(t, root, installmanifest.HarnessOpencode, []string{"maestro"})
 	decoy := filepath.Join(root, "agents", "decoy-ranger.md")
@@ -568,7 +505,6 @@ func TestPrepareRefusesUnrecordedCandidateWithManifest(t *testing.T) {
 		t.Errorf("the decoy behind the symlink was touched: err=%v", rerr)
 	}
 
-	// A directory squatting on an unrecorded candidate name.
 	root = realTemp(t)
 	seedHarness(t, root, installmanifest.HarnessClaude, []string{"maestro"})
 	dirPath := filepath.Join(root, "agents", "ranger.md")
@@ -583,8 +519,7 @@ func TestPrepareRefusesUnrecordedCandidateWithManifest(t *testing.T) {
 }
 
 func TestPrepareOpenCodeDefaultAgentWarning(t *testing.T) {
-	// A default_agent naming an agent this run removes warns; the
-	// config file itself is never modified.
+
 	root := realTemp(t)
 	seedHarness(t, root, installmanifest.HarnessOpencode, []string{"maestro", "ranger"})
 	writeFileT(t, filepath.Join(root, "opencode.json"), "{\"default_agent\": \"maestro\"}\n", 0o644)
@@ -604,8 +539,6 @@ func TestPrepareOpenCodeDefaultAgentWarning(t *testing.T) {
 		t.Errorf("Prepare touched the config:\nbefore=%v\nafter=%v", before, after)
 	}
 
-	// A jsonc config with comments parses the same way, and
-	// opencode.json preference does not apply because it is absent.
 	root = realTemp(t)
 	seedHarness(t, root, installmanifest.HarnessOpencode, []string{"maestro"})
 	writeFileT(t, filepath.Join(root, "opencode.jsonc"), "// pick a default\n{\n  \"default_agent\": \"maestro\" // the one\n}\n", 0o644)
@@ -617,8 +550,6 @@ func TestPrepareOpenCodeDefaultAgentWarning(t *testing.T) {
 		t.Errorf("the jsonc default_agent warning is missing: %v", plan.Notes)
 	}
 
-	// A default_agent naming an agent NOT being removed warns about
-	// nothing.
 	root = realTemp(t)
 	seedHarness(t, root, installmanifest.HarnessOpencode, []string{"maestro"})
 	writeFileT(t, filepath.Join(root, "opencode.json"), "{\"default_agent\": \"validator\"}\n", 0o644)
@@ -630,7 +561,6 @@ func TestPrepareOpenCodeDefaultAgentWarning(t *testing.T) {
 		t.Errorf("a default_agent outside the removed set must not warn: %v", plan.Notes)
 	}
 
-	// Claude never reads any default_agent probe at all.
 	root = realTemp(t)
 	seedHarness(t, root, installmanifest.HarnessClaude, []string{"maestro"})
 	writeFileT(t, filepath.Join(root, "opencode.json"), "{\"default_agent\": \"maestro\"}\n", 0o644)
@@ -673,12 +603,11 @@ func TestPlanRenderingNeverPrintsFileContents(t *testing.T) {
 func TestApplyMovesFilesAndDropsOnlyMovedRecords(t *testing.T) {
 	root := realTemp(t)
 	paths := seedHarness(t, root, installmanifest.HarnessOpencode, []string{"maestro", "ranger", "builder", "scout"})
-	// One file keeps a stricter mode: a rename preserves it.
+
 	if err := os.Chmod(paths["ranger"], 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// scout is recorded but already absent: its record must SURVIVE the
-	// manifest rewrite — only moved files drop their records.
+
 	if err := os.Remove(paths["scout"]); err != nil {
 		t.Fatal(err)
 	}
@@ -703,8 +632,6 @@ func TestApplyMovesFilesAndDropsOnlyMovedRecords(t *testing.T) {
 		t.Error("the manifest rewrite must be reported")
 	}
 
-	// Every original is gone and survives byte-identically in the
-	// backup, mode included.
 	for _, id := range []string{"maestro", "ranger", "builder"} {
 		src := paths[id]
 		if _, err := os.Lstat(src); !os.IsNotExist(err) {
@@ -732,8 +659,6 @@ func TestApplyMovesFilesAndDropsOnlyMovedRecords(t *testing.T) {
 		}
 	}
 
-	// The sidecar records what moved — paths, IDs, hashes, sizes — and
-	// never a file's contents.
 	sidecarRaw, err := os.ReadFile(filepath.Join(wantDir, sidecarName))
 	if err != nil {
 		t.Fatalf("the backup record is missing: %v", err)
@@ -772,8 +697,6 @@ func TestApplyMovesFilesAndDropsOnlyMovedRecords(t *testing.T) {
 		}
 	}
 
-	// The manifest dropped exactly the moved records and kept the
-	// absent scout record, stale by design.
 	m, _, err := installmanifest.Load(root)
 	if err != nil {
 		t.Fatalf("the rewritten manifest must still decode strictly: %v", err)
@@ -782,8 +705,6 @@ func TestApplyMovesFilesAndDropsOnlyMovedRecords(t *testing.T) {
 		t.Errorf("the rewritten manifest = %+v, want only the stale scout record", m.Agents)
 	}
 
-	// The agents directory itself is never removed, and the result
-	// says nothing was deleted.
 	if info, err := os.Lstat(filepath.Join(root, "agents")); err != nil || !info.IsDir() {
 		t.Errorf("the agents directory must survive the uninstall: err=%v", err)
 	}
@@ -797,8 +718,7 @@ func TestApplyMovesFilesAndDropsOnlyMovedRecords(t *testing.T) {
 
 func TestApplyNoopNeverWrites(t *testing.T) {
 	root := realTemp(t)
-	// Every recorded file is already absent: the plan is a no-op, and
-	// Apply must not create so much as the backup parents.
+
 	paths := seedHarness(t, root, installmanifest.HarnessClaude, []string{"maestro", "ranger"})
 	for _, path := range paths {
 		if err := os.Remove(path); err != nil {
@@ -834,23 +754,19 @@ func TestApplyRejectsForeignPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A nil plan is a programming error.
 	if _, err := Apply(fixtureOpts(installmanifest.HarnessOpencode, root), nil); err == nil {
 		t.Error("a nil plan must be refused")
 	}
 
-	// The harness must match.
 	if _, err := Apply(fixtureOpts(installmanifest.HarnessClaude, root), plan); err == nil {
 		t.Error("a plan for another harness must be refused")
 	}
 
-	// The root must match.
 	other := realTemp(t)
 	if _, err := Apply(fixtureOpts(installmanifest.HarnessOpencode, other), plan); err == nil {
 		t.Error("a plan for another root must be refused")
 	}
 
-	// A relative root spelling the same directory is the same root.
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -871,7 +787,6 @@ func TestApplyPreflightManifestChangedAbortsBeforeAnyWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The manifest changes between confirmation and execution.
 	manifestPath := installmanifest.Path(root)
 	writeFileT(t, manifestPath, "{\n  \"schema\": 1,\n  \"harness\": \"opencode\",\n  \"agents\": []\n}\n", 0o644)
 	before := allPaths(t, root)
@@ -884,7 +799,6 @@ func TestApplyPreflightManifestChangedAbortsBeforeAnyWrite(t *testing.T) {
 		t.Errorf("the abort wrote something:\nbefore=%v\nafter=%v", before, after)
 	}
 
-	// The manifest vanishing entirely aborts the same way.
 	root = realTemp(t)
 	seedHarness(t, root, installmanifest.HarnessOpencode, []string{"maestro"})
 	plan, err = Prepare(fixtureOpts(installmanifest.HarnessOpencode, root))
@@ -913,7 +827,6 @@ func TestApplyPreflightFileChangedAbortsBeforeAnyWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// One file's bytes change between confirmation and execution.
 	writeFileT(t, paths["ranger"], "edited after planning BODY-MARKER\n", 0o644)
 	before := allPaths(t, root)
 	if _, err := Apply(fixtureOpts(installmanifest.HarnessClaude, root), plan); err == nil {
@@ -930,7 +843,7 @@ func TestApplyPreflightFileChangedAbortsBeforeAnyWrite(t *testing.T) {
 	if after := allPaths(t, root); !reflect.DeepEqual(before, after) {
 		t.Errorf("the abort wrote something — even a backup directory:\nbefore=%v\nafter=%v", before, after)
 	}
-	// The manifest was not rewritten either.
+
 	m, _, err := installmanifest.Load(root)
 	if err != nil || len(m.Agents) != 2 {
 		t.Errorf("the manifest must be untouched after an aborted apply: err=%v agents=%+v", err, m)
@@ -946,8 +859,6 @@ func TestApplyPreflightSymlinkSwapAbortsBeforeAnyWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A recorded file is swapped for a symlink between confirmation
-	// and execution.
 	if err := os.Remove(paths["maestro"]); err != nil {
 		t.Fatal(err)
 	}
@@ -973,11 +884,6 @@ func TestApplyPreflightSymlinkSwapAbortsBeforeAnyWrite(t *testing.T) {
 	}
 }
 
-// TestApplyStopsWhenUnrecordedCandidateAppears pins the between-
-// confirmation-and-execution guard: a fixed-role path the manifest
-// does not record, appearing after the plan was confirmed, stops the
-// apply BEFORE the first mutation — nothing moves, and no backup
-// directory is ever created.
 func TestApplyStopsWhenUnrecordedCandidateAppears(t *testing.T) {
 	root := realTemp(t)
 	seedHarness(t, root, installmanifest.HarnessClaude, []string{"maestro", "ranger"})
@@ -986,8 +892,6 @@ func TestApplyStopsWhenUnrecordedCandidateAppears(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// An unrecorded fixed-role candidate appears after the plan was
-	// confirmed.
 	intruder := filepath.Join(root, "agents", "builder.md")
 	writeFileT(t, intruder, "appeared after planning BODY-MARKER\n", 0o644)
 	before := allPaths(t, root)
@@ -1003,7 +907,7 @@ func TestApplyStopsWhenUnrecordedCandidateAppears(t *testing.T) {
 	if after := allPaths(t, root); !reflect.DeepEqual(before, after) {
 		t.Errorf("the stopped apply wrote something:\nbefore=%v\nafter=%v", before, after)
 	}
-	// The recorded files never moved.
+
 	for _, id := range []string{"maestro", "ranger"} {
 		path := filepath.Join(root, "agents", id+".md")
 		data, rerr := os.ReadFile(path)
@@ -1013,11 +917,6 @@ func TestApplyStopsWhenUnrecordedCandidateAppears(t *testing.T) {
 	}
 }
 
-// TestApplyStopsWhenRecordedAbsentFileAppears pins the plan
-// comparison's other edge: a recorded agent that was absent at
-// planning and appears before execution diverges from the confirmed
-// plan — the apply stops with zero mutations instead of silently
-// applying a stale plan.
 func TestApplyStopsWhenRecordedAbsentFileAppears(t *testing.T) {
 	root := realTemp(t)
 	paths := seedHarness(t, root, installmanifest.HarnessOpencode, []string{"maestro", "scout"})
@@ -1032,8 +931,6 @@ func TestApplyStopsWhenRecordedAbsentFileAppears(t *testing.T) {
 		t.Fatalf("the fixture plan is wrong: items=%d absent=%v", len(plan.Items), plan.AbsentIDs)
 	}
 
-	// scout's file reappears — byte-identical to its record — between
-	// confirmation and execution.
 	writeFileT(t, paths["scout"], bodyFor("scout"), 0o644)
 	before := allPaths(t, root)
 
@@ -1059,7 +956,6 @@ func TestApplyChainChangedToSymlinkAborts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The harness root itself is swapped for a symlink after planning.
 	if err := os.Rename(root, root+".moved"); err != nil {
 		t.Fatal(err)
 	}
@@ -1084,9 +980,7 @@ func TestApplyRollsBackWhenManifestUpdateFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Pre-create the whole backup parent chain below the root so the
-	// blocked .orchestra never has to grow a directory; the moves and
-	// the sidecar live under backups/uninstall, which stays writable.
+
 	if err := os.MkdirAll(installmanifest.BackupsDir(root), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1115,8 +1009,6 @@ func TestApplyRollsBackWhenManifestUpdateFails(t *testing.T) {
 		t.Errorf("the failure must report the full restore: %v", err)
 	}
 
-	// Every file is back at its original path, byte-identically, and
-	// the backup directory is gone.
 	for _, id := range []string{"maestro", "ranger"} {
 		data, err := os.ReadFile(paths[id])
 		if err != nil || string(data) != bodyFor(id) {
@@ -1126,7 +1018,7 @@ func TestApplyRollsBackWhenManifestUpdateFails(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(installmanifest.BackupsDir(root), fixtureStamp+".1")); !os.IsNotExist(err) {
 		t.Errorf("the backup directory survived a fully rolled-back run (lstat: %v)", err)
 	}
-	// The manifest itself was never touched.
+
 	current, err := os.ReadFile(installmanifest.Path(root))
 	if err != nil || string(current) != string(manifestRaw) {
 		t.Errorf("the manifest was modified by the failed run: err=%v", err)
@@ -1141,8 +1033,6 @@ func TestApplyBackupDirCollisionBumpsAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A same-second rerun is ordinary: the first attempt's name is
-	// taken by a real directory, and the run takes the next one.
 	if err := os.MkdirAll(filepath.Join(installmanifest.BackupsDir(root), fixtureStamp+".1"), 0o755); err != nil {
 		t.Fatal(err)
 	}

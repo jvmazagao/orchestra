@@ -4,7 +4,8 @@ title: models — the orchestra models command
 description: >-
   The orchestra models command: how it changes only the model
   frontmatter line of the seven installed OpenCode agents, its
-  byte-exact recognition and refusal rules, and its exit codes.
+  byte-exact recognition and refusal rules, its recomposition under
+  the saved starter-skill selection, and its exit codes.
 tags: [orchestra, cli, models, opencode]
 ---
 
@@ -15,8 +16,9 @@ tags: [orchestra, cli, models, opencode]
 Changes **only the `model` frontmatter line** of the seven installed
 OpenCode agents — the global config, skills, and every other file are
 untouched. `--global` is required; `opencode` is the only target
-(there is no `models claude`: Claude installs are non-interactive
-with `model: inherit`).
+(there is no `models claude`, and no Claude Code model selection is
+included: Claude installs are non-interactive with
+`model: inherit`).
 
 ## Contract
 
@@ -29,6 +31,16 @@ with `model: inherit`).
   `opencode models` listing (pick by list number or ID); empty,
   placeholder, or malformed choices are rejected, and a listing that
   cannot be run or parsed fails closed.
+- **Recomposes under the saved selection — never re-enables.** The
+  byte-proof composes each agent under the same starter-skill
+  selection the install resolved — the saved selection state, or
+  the legacy full catalog when no state exists — so it never
+  re-enables an unselected skill and never writes the selection
+  state; a state that exists but cannot be read or validated
+  refuses the run. There is no `--skills` flag here — reconfigure
+  by rerunning [install](install.md) with one.
+  ([`internal/opencodeinstall/update.go`](../../../internal/opencodeinstall/update.go):79-84,
+  :114-121)
 - **Byte-exact recognition.** Each of the seven
   `<root>/agents/<id>.md` files must still be exactly what this
   installer composed from the kit under the file's own model. An
@@ -72,15 +84,16 @@ pointing at `install`. The exact flow, its cases, and its limits:
 | Code | Meaning |
 |---|---|
 | 0 | Success — including a clean dry-run preview and a nothing-to-change run |
-| 1 | Refusal or failure: missing/edited/drifted agent, unsafe environment or anchors, non-interactive prompt, write failure rolled back |
+| 1 | Refusal or failure: missing/edited/drifted agent, unsafe environment or anchors, an invalid saved selection, non-interactive prompt, write failure rolled back |
 | 2 | Usage error, unknown target, or a kit source that cannot be resolved |
 
-Source: [`main.go`](../../../cmd/agentsync/main.go):1066-1092
-(runModels), :1179-1212 (the shared install/models seam),
-:1337-1373 (promptModelChoices); the backend:
-[`internal/opencodeinstall/update.go`](../../../internal/opencodeinstall/update.go):83-210
-(RunModelsUpdate — recognition and the refusal on drift),
-:256-400 (apply and rollback), :415-473 (the manifest refresh).
+Source: [`main.go`](../../../cmd/agentsync/main.go):1131 (runModels),
+:1248 (the shared install/models seam), :1410 (promptModelChoices);
+the backend:
+[`internal/opencodeinstall/update.go`](../../../internal/opencodeinstall/update.go):90
+(RunModelsUpdate — recognition and the refusal on drift), :114-121
+(the selection recomposition). Apply, rollback, and the manifest
+refresh live in the same file.
 
 ## Example
 

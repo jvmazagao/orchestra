@@ -9,17 +9,6 @@ import (
 	"charm.land/huh/v2"
 )
 
-// Tests for the huh wrapper: the TERM=dumb fail-closed refusal, the
-// per-UI form runner seam every prompt delegates to, the ctrl-c →
-// ErrCancelled and operational error mappings at that seam, and the
-// pure option-building helpers. No test in this package ever drives
-// a real huh Run — the injected runner stands in for the TUI loop,
-// so the suite cannot block on terminal input.
-
-// TestRunFormRefusesDumbTerminal pins the fail-closed choice: a
-// dumb terminal is an explicit error before any form runs — huh's
-// accessible mode is never silently enabled — nothing renders, and
-// the runner seam is never even reached.
 func TestRunFormRefusesDumbTerminal(t *testing.T) {
 	t.Setenv("TERM", "dumb")
 	var out bytes.Buffer
@@ -46,14 +35,6 @@ func TestRunFormRefusesDumbTerminal(t *testing.T) {
 	}
 }
 
-// TestSelectMenuDelegatesToRunner pins the delegation contract: the
-// menu builds its form and hands it to the UI's runner exactly once,
-// with no test driving the real TUI loop and nothing pretending a
-// selection was made — what huh writes into a bound value when the
-// form never runs is the library's behavior, not this package's to
-// pin. The menu's own choice order — the entry a real form's
-// highlighted default falls on — is pinned through menuOptions
-// below.
 func TestSelectMenuDelegatesToRunner(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	var out bytes.Buffer
@@ -87,9 +68,6 @@ func TestSelectMenuDelegatesToRunner(t *testing.T) {
 	}
 }
 
-// TestCtrlCMapsToCancelled pins the abort mapping at the runner seam:
-// a runner reporting huh's user-aborted error — what a real ctrl-c
-// produces — surfaces as this package's ErrCancelled.
 func TestCtrlCMapsToCancelled(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	ui := &UI{In: strings.NewReader(""), Out: &bytes.Buffer{}, run: func(*huh.Form) error {
@@ -100,9 +78,6 @@ func TestCtrlCMapsToCancelled(t *testing.T) {
 	}
 }
 
-// TestRunnerOperationalErrorIsWrapped pins the other side of the
-// error mapping: a runner failure that is not a user abort stays
-// errors.Is-traceable and carries the operational story.
 func TestRunnerOperationalErrorIsWrapped(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	boom := errors.New("the terminal broke")
@@ -124,10 +99,6 @@ func TestRunnerOperationalErrorIsWrapped(t *testing.T) {
 	}
 }
 
-// TestModelOptionsKeepFirst covers the pure option builder: the
-// explicit keep-current choice comes first and carries the current
-// model as its value, catalog order is preserved, and no current
-// model means no keep option.
 func TestModelOptionsKeepFirst(t *testing.T) {
 	models := []ModelChoice{
 		{ID: "provider/m1", Label: "provider m1 (fast)"},
@@ -170,8 +141,96 @@ func TestSelectAgentsEmptyIDsIsNoop(t *testing.T) {
 	}
 }
 
-// TestPrintWritesToOut pins the plain-text seam the review lines
-// render through.
+func TestSelectSkillsPrintsRequiredAndDelegates(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	var out bytes.Buffer
+	calls := 0
+	ui := &UI{In: strings.NewReader(""), Out: &out, run: func(form *huh.Form) error {
+		calls++
+		if form == nil {
+			t.Error("the runner must receive the constructed form, not nil")
+		}
+		return nil
+	}}
+	current := []string{"research", "go"}
+	chosen, err := ui.SelectSkills("Required: context-task — the task-initialization brief\n", []Toggle{
+		{Value: "go", Label: "Stack — go: the Go skill"},
+		{Value: "research", Label: "Research — web-research, docs-research, papers-research"},
+	}, current)
+	if err != nil {
+		t.Fatalf("the skills prompt must delegate its form to the runner: %v", err)
+	}
+	if calls != 1 {
+		t.Errorf("the skills prompt must run its form exactly once, got %d call(s)", calls)
+	}
+	if out.String() != "Required: context-task — the task-initialization brief\n" {
+		t.Errorf("the required line must print verbatim above the form, got %q", out.String())
+	}
+	if len(chosen) != len(current) {
+		t.Fatalf("the returned values are the form's bound value — preseeded with current — got %v", chosen)
+	}
+	for i := range current {
+		if chosen[i] != current[i] {
+			t.Errorf("preseeded values must survive a no-op runner: %v", chosen)
+		}
+	}
+
+	chosen[0] = "mutated"
+	if current[0] == "mutated" {
+		t.Error("the preseeded values must be a copy of current, not an alias")
+	}
+}
+
+func TestToggleOptionsPassthrough(t *testing.T) {
+	pairs := toggleOptions([]Toggle{
+		{Value: "commit-pr", Label: "Workflow — commit-pr: one"},
+		{Value: "research", Label: "Research — three"},
+		{Value: "", Label: ""},
+	})
+	if len(pairs) != 3 {
+		t.Fatalf("every toggle becomes one option, got %d", len(pairs))
+	}
+	if pairs[0].Value != "commit-pr" || pairs[0].Label != "Workflow — commit-pr: one" {
+		t.Errorf("labels and values must pass through untouched: %+v", pairs[0])
+	}
+	if pairs[1].Value != "research" || pairs[1].Label != "Research — three" {
+		t.Errorf("order must be preserved: %+v", pairs)
+	}
+	if pairs[2].Value != "" || pairs[2].Label != "" {
+		t.Errorf("the builder never invents content: %+v", pairs[2])
+	}
+	if len(toggleOptions(nil)) != 0 {
+		t.Error("no toggles means no options")
+	}
+}
+
+// TestSelectSkillsNoTogglesIsNoop: with no toggles the required line
+// still prints, no form ever runs, and the preselected values come
+// back unchanged — the caller resolves them.
+func TestSelectSkillsNoTogglesIsNoop(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	var out bytes.Buffer
+	calls := 0
+	ui := &UI{In: strings.NewReader(""), Out: &out, run: func(*huh.Form) error {
+		calls++
+		return nil
+	}}
+	current := []string{"go"}
+	chosen, err := ui.SelectSkills("Required: context-task — the task-initialization brief\n", nil, current)
+	if err != nil {
+		t.Fatalf("no toggles is a no-op ask, not an error: %v", err)
+	}
+	if calls != 0 {
+		t.Errorf("no toggles means no form, got %d call(s)", calls)
+	}
+	if out.String() != "Required: context-task — the task-initialization brief\n" {
+		t.Errorf("the required line must still print: %q", out.String())
+	}
+	if len(chosen) != 1 || chosen[0] != "go" {
+		t.Errorf("the current values must come back unchanged, got %v", chosen)
+	}
+}
+
 func TestPrintWritesToOut(t *testing.T) {
 	var out bytes.Buffer
 	(&UI{In: strings.NewReader(""), Out: &out}).Print("review line\n")

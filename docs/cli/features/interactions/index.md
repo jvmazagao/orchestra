@@ -18,7 +18,8 @@ checkout, not a guarantee about any released version.
   validation run lands; nothing here is marked verified.
 - [interactive](interactive.md) — the `orchestra interactive` menu:
   its contract, the stdin/stdout terminal requirement, the
-  TERM=dumb refusal, and the scoped cancellation semantics.
+  TERM=dumb refusal, the starter-skills multiselect both install
+  flows ask, and the scoped cancellation semantics.
 - [model-selection](model-selection.md) — how a model gets chosen,
   in the direct commands and in the menu: the exact prompts,
   cases, shortcuts, and limits.

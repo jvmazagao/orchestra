@@ -1,18 +1,21 @@
 ---
 type: Architecture Note
-title: ast-grep code mapping and rules (draft with opt-in pilot)
+title: ast-grep code mapping and rules (draft; comment policy migrated to Go)
 description: >-
   A proposed boundary and evidence lifecycle for using ast-grep to produce
   non-authoritative AST evidence about agent-kit's own repository, and to
   propose — never auto-enforce — human-reviewable guidance and a
   separate, human-approved, opt-in executable rule set, scoped to a
   dedicated Make target excluded from `make changed` unless separately
-  approved. The first rule is an opt-in pilot; the broader design is draft.
+  approved. The first rule began as an opt-in ast-grep pilot and, through
+  further separate user approvals, its policy moved into a parser-based Go
+  checker that no longer uses ast-grep; the ast-grep lane stays dormant for
+  future YAML rules. The broader design is draft.
 tags: [agent-kit, ast-grep, code-mapping, rules, evidence, proposed]
 status: draft
 ---
 
-# ast-grep code mapping and rules (draft with opt-in pilot)
+# ast-grep code mapping and rules (draft; comment policy migrated to Go)
 
 ## What this proposes, and what it does not
 
@@ -23,13 +26,67 @@ proposed context unless separately approved. This document is reviewed
 on its own; it does not commit a later document's scope. **First pilot
 scope: agent-kit's own repository only** — see "Bounded scope."
 
-The separately approved first pilot is implemented, not just proposed:
-`sgconfig.yml`, the pinned local ast-grep dependency (`@ast-grep/cli`
-0.51.3, installed by the human with `npm ci`), the rule
-`rules/no-go-comments.yml` with its approval provenance recorded as
-readable text in the rule note, its fixture pair under `rule-tests/`,
-and the opt-in `make ast-check` target all exist in the repository.
-Cleanup of the existing comments remains a separate task; no hook or
+The separately approved first pilot is implemented, not just
+proposed — and after its final approved step it no longer runs on
+ast-grep at all. What exists in the repository now: the
+parser-based policy and checker (`internal/commentpolicy`,
+`cmd/commentcheck`), the Go fixture tests in both packages, the
+runner `scripts/ast_check_summary.py` with its own unit suite, and
+the opt-in `make ast-check` target. Root `sgconfig.yml` and the
+pinned local ast-grep dev dependency (`@ast-grep/cli` 0.51.3,
+installed by the human with `npm ci`, never automatically; no
+package was removed) are kept for the dormant generic YAML-rule
+lane only.
+
+The pilot reached that state through four separate user approvals,
+in order — no dates or identifiers are claimed beyond the approvals
+themselves. First, the blanket pilot: "reject all Go comments",
+Go-only scope, implemented as the ast-grep rule
+`rules/no-go-comments.yml` with its fixture pair under
+`rule-tests/` and its approval provenance recorded as readable
+text in the rule note. Second, the exception revision: a comment
+whose own text starts with the literal immediate `//go:` prefix is
+exempt — prefix shape only, not a check of which directive names
+the Go toolchain actually recognizes, so anything may follow the
+prefix — a known directive with space- or tab-separated arguments,
+an argumentless form, an unknown or malformed name such as `//go:
+nonsense`, or the bare `//go:` itself — while near misses are not
+exempt: `// go:build` (space after the slashes), `//go` without
+the colon, block-comment imitations such as `/* //go:build linux
+*/`, and legacy forms such as `// +build`, `//line`, and
+`//export`, deliberately not added to the exemption. Third, the
+doc-group revision: the file's package doc comment group is exempt
+when the whole group is line comments and its first line's
+normalized text begins with `Package` (any package) or `Command`
+(package main only), followed by a space and a non-empty remainder.
+Fourth, the parser migration: the policy was re-implemented on
+Go's own parser and the YAML rule and its fixture pair were
+deleted by user-approved removal — nothing of the pilot runs on
+ast-grep anymore.
+
+The current policy, as implemented (the code, not this document,
+is authoritative for it): `parser.ParseComments` supplies every
+comment, each judged on its own text, and the file's `Doc` group
+is the only group eligible for the doc exemption. Within a
+qualifying doc group, continuation lines and bare `//` separator
+lines are allowed, and a `//go:` line inside the group is simply
+an exempt line; an actual blank line splits comment groups, so a
+qualifying header separated from the package clause by a blank
+line is an ordinary group and is rejected. Block `/* */` doc
+comments, groups elsewhere in the file, and every comment after
+the package clause — function, type, var, const, trailing, and
+body comments — are findings, one per comment, reported under the
+rule id `no-go-comments`. Scanning fails closed: read, parse, and
+path failures are scan errors (an unparseable file yields errors,
+never findings), generated files are scanned like any other — no
+"Code generated" exemption — and the default scope is
+`cmd,internal`, every `.go` file including tests, with roots
+confined to the working directory: a root or path component
+reached through a symlink is rejected as an error, while
+symlinked entries inside a scanned directory are skipped, never
+followed. The Go fixture tests record that intended behavior;
+this document claims no executed check of them. Cleanup of the
+existing ordinary comments remains a separate task; no hook or
 `make changed` integration was added.
 
 Two facts, kept separate:
@@ -42,7 +99,16 @@ Two facts, kept separate:
   sample: `cmd/agentsync/main.go:1:1` — `// Command agentsync validates
   agent kits.` Repo state for that observation: commit `28c2b0d` plus
   uncommitted changes, so the checkout is **not** clean and the finding
-  count reflects that working state, not the commit alone.
+  count reflects that working state, not the commit alone. That
+  observation predates the three later approved steps — the `//go:`
+  exception revision, the Package/Command doc-group revision, and
+  the parser migration that deleted the YAML rule and its fixtures:
+  it was run under the rule as it then stood, matching every
+  comment node. It is recorded history of the retired ast-grep
+  pilot, not a description of the parser-based checker, and no new
+  scan or baseline count is claimed here since — a post-migration
+  count would be a fresh user-run observation carrying its own
+  recorded provenance, never a baseline claimed by this document.
 - **Not generated by a scan.** This document itself was not produced by
   any scan run; the observation above is a manual check of the
   implemented pilot, recorded here with its command, CLI version,
@@ -164,10 +230,13 @@ target below, never as a standalone agent-invoked command.
 
 **Make-only invocation, agent-facing.** An agent or hook only ever
 invokes a Make target — never `sg` directly — the Make-only contract
-`hooks.yaml`/`AGENTS.base.md` already state, and the same
+`hooks.yaml` states (`AGENTS.base.md`'s verification section now routes
+agent-run checks through the validator and the project's mandated
+entry points rather than naming targets itself), and the same
 agent-invocation/recipe-internal split [Runbook validation
 guardrails](runbook-validation-guardrails.md) draws: the recipe may
-call `sg` internally. **A dedicated, opt-in target, not `make
+call the underlying CLIs internally — today it invokes the runner,
+which invokes them. **A dedicated, opt-in target, not `make
 changed`** — its own, separately named target, never folded into
 `make changed`'s default pass absent a later, separate, explicit
 approval for that integration. **No hook wiring** — `hooks.yaml`'s
@@ -177,6 +246,33 @@ changed`, or an in-kit script path (`internal/kit/kit.go`
 **Non-automatic enforcement** — no CI gate, blocking hook, or change
 to `make changed`'s default; invoking the target remains an explicit
 choice, never triggered merely because a task touched a covered file.
+
+The target's current runner is `scripts/ast_check_summary.py`, and
+it runs two lanes. The go-policy lane always runs — the fixture
+tests (`go test ./internal/commentpolicy ./cmd/commentcheck`),
+then the scan (`go run ./cmd/commentcheck -roots cmd,internal`) —
+classified from the scanner's JSONL records, never the exit code
+alone: `go run` wraps every nonzero program exit into its own exit
+1, so the structured `{"error": ...}` records, not the wrapped
+status, decide ERROR, and any non-finding record or unparseable
+stream is ERROR whatever the exit code says. The ast-grep lane is
+generic and dormant: it runs only when YAML rule files exist under
+`rules/` — none do, so the runner prints `sg-skip=` with the
+reason and the lane's statuses read SKIP — and it needs the pinned
+local CLI (`npm ci`) only then, failing (never falsely passing) if
+the CLI is missing while rules exist. The runner's stdout is one
+bounded status line (`go-fixture=<STATUS> go-scan=<STATUS>
+findings=<N|unknown> sg-fixture=<STATUS> sg-scan=<STATUS>
+overall=<PASS|FAIL>`) with bounded excerpts on failure; raw scan
+output is never echoed. `make ast-check AST_CHECK_REPORT=<path>`
+opts into a full-detail report — schema `ast-check-report/3`, one
+section per lane (go-policy and ast-grep), including the complete
+streamed scan JSONL — written to a **new** file with mode 0600,
+exclusive create, no overwrites, no directory creation, with
+`.context/` (git-ignored) the recommended destination; nothing is
+written by default. The runner carries its own stub-based unit
+suite (`python3 scripts/test_ast_check_summary.py`), operator-run
+and unwired from the Make targets.
 
 ## What remains explicitly undecided here
 
@@ -191,7 +287,12 @@ gates](rollout-and-acceptance-gates.md)). No source-of-truth
 precedence is inferred: [Source of truth](source-of-truth.md)'s table
 remains authoritative; no row is added, no rank claimed for a
 generated map — a disagreement is reported, not resolved by this
-mechanism. The pilot pins ast-grep as a local dev dependency.
+mechanism. The pilot's own policy no longer runs on ast-grep — it
+is enforced by the parser-based Go checker — so the ast-grep lane
+is dormant until separately approved YAML rules are added under
+`rules/`. The pinned ast-grep local dev dependency is kept for
+that dormant lane only; the comment policy itself needs neither
+ast-grep nor npm.
 
 ## Risks
 
@@ -199,27 +300,44 @@ mechanism. The pilot pins ast-grep as a local dev dependency.
 import to its definition or resolve a call graph; a rationale must
 state the syntactic shape targeted, not an implied semantic guarantee.
 **Parser and language coverage vary** — patterns target parsed AST
-nodes; the pilot explicitly matches Go `comment` nodes, but other
-languages and documentation formats are not assumed covered.
+nodes; the first pilot's Go-comment matching moved to Go's own
+parser (`go/ast`), whose comment-group semantics are authoritative
+where ast-grep's are not modeled, and the dormant generic lane
+retains this risk: other languages and documentation formats are
+not assumed covered.
 **Generated code**, if a future Phase 2 generator produces any, is not
 distinguished from hand-authored source by ast-grep itself; `ignores`
-would need updating once it exists. **Version drift** — the same
-pattern can match differently across CLI versions; every observation
-records the pinned version. **Exit-code semantics** — the pilot observes
+would need updating once it exists. The parser-based checker
+likewise scans generated files without distinction — included by
+approved design, so the same caution applies to it. **Version
+drift** — the same pattern can match differently across CLI
+versions; every observation records the pinned version. **Exit-code semantics** — the pilot observes
 an error-severity scan returning nonzero on existing violations and
 tests passing; other CLI versions or flags need checking against docs
 ([scan](https://ast-grep.github.io/reference/cli/scan.html), [test
 rule](https://ast-grep.github.io/guide/test-rule.html)) before any
-Make target treats exit status as a check's source of truth.
+Make target treats exit status as a check's source of truth. The
+current runner already refuses that trust for the go-policy lane:
+it classifies the scan from the scanner's JSONL records because
+`go run` wraps every nonzero program exit into exit 1, and it
+treats any non-finding record or unparseable stream as ERROR
+whatever the exit code says; only the ast-grep lane uses the
+CLI's own exit codes, as approved.
 
 ## Rollback
 
-The pilot is not wired into a hook, `make changed`, or `agentsync
-validate`, so removing the dedicated target and its
-rule/fixture files is self-contained: no CI gate, hook, or generator
-output depends on it. Rollback is deleting the target and its files —
-`make fmt`/`lint`/`test`/`changed` and `agentsync validate` continue
-to behave exactly as today.
+The check is not wired into a hook, `make changed`, or `agentsync
+validate`, so the ast-check surface is self-contained: no CI gate,
+hook, or generator output depends on it. The YAML rule and its
+fixture pair are already gone (user-approved deletion). Rollback
+today is removing the target together with the runner and its test
+suite and the `internal/commentpolicy` / `cmd/commentcheck`
+packages and their tests — ordinary module packages whose unit
+tests run under `make test`/`make changed` like every other
+package, while the scan itself is only ever the opt-in target.
+`make fmt`/`lint`/`test`/`changed` and `agentsync validate` keep
+their existing contracts; no other target, hook, or workflow
+references the surface.
 
 ## Acceptance criteria
 

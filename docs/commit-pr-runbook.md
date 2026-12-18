@@ -19,9 +19,7 @@ a configuração manual futura descrita abaixo é sua, feita por você.
   percorre a tarefa: o branch pode nascer no início, a partir da
   base acordada; o commit segue a revisão; push e pull request
   seguem a conclusão.
-- **Fluxo de execução, não rascunho.** Diferente das oito skills de
-  product-management — cujos produtos são rascunhos que nunca mutam nem
-  enviam mensagens a sistemas externos —, `commit-pr` roteia um fluxo
+- **Fluxo de execução, não rascunho.** `commit-pr` roteia um fluxo
   de execução (revisão, stage, commit, push, PR) sob as regras
   efetivas da execução.
 - **Nada concede.** A skill e qualquer instrução

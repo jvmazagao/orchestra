@@ -60,6 +60,7 @@ queries per area, and what you will **not** check. A few lines — not
 a report. If the user has already given a bound, consume it; do not
 widen it.
 
+<!-- orchestra:skills require="web-research,docs-research,papers-research" -->
 ## Method by source type
 
 Your three skills cover the source types. Use the one that matches
@@ -73,6 +74,7 @@ run:
 - **papers-research** — academic literature: preprints and
   peer-reviewed papers.
 
+<!-- orchestra:end -->
 A kit reference in this file's frontmatter is intent, not a runtime
 grant. Read the SKILL.md of a granted skill yourself before
 following it; if a skill is not granted for this run, proceed with

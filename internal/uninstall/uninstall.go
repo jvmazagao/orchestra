@@ -71,8 +71,6 @@ import (
 	"github.com/tidwall/jsonc"
 )
 
-// RefusedError reports every reason a run refused to touch the
-// harness state. Nothing was written.
 type RefusedError struct{ Reasons []string }
 
 func (e *RefusedError) Error() string {
@@ -86,78 +84,45 @@ func pluralS(n int) string {
 	return "s"
 }
 
-// Options configures one uninstall.
 type Options struct {
-	// Harness is the harness being uninstalled — exactly
-	// installmanifest.HarnessOpencode or
-	// installmanifest.HarnessClaude. Anything else is a usage error.
 	Harness string
-	// Root is the harness root: the OpenCode global root or the
-	// Claude Code user-level root the caller resolved. The manifest
-	// must live under it.
+
 	Root string
-	// Now is the clock for backup directory naming; nil uses
-	// time.Now. Backup directory names embed the stamp so repeated
-	// runs never collide.
+
 	Now func() time.Time
 }
 
-// Item is one recorded agent file the plan moves into the backup.
-// Only files whose current bytes are byte-for-byte the manifest's
-// recorded bytes ever become items: a modified or unrecognized
-// fixed-role file is a refusal, never an item.
 type Item struct {
-	// ID is the fixed agent ID from the manifest record.
 	ID string
-	// Source is the file's current absolute path.
+
 	Source string
-	// RelPath is the manifest's slash-separated path under the root.
+
 	RelPath string
-	// SHA256 is the manifest-recorded hash of the installer's final
-	// bytes.
+
 	SHA256 string
-	// Bytes is the manifest-recorded byte count.
+
 	Bytes int64
-	// Observed is the hash of the bytes Prepare actually saw on disk.
-	// It equals SHA256 — Prepare refused anything else — and the move
-	// sequence re-verifies it immediately before each rename, so
-	// nothing changes unnoticed between confirmation and execution.
+
 	Observed string
 }
 
-// Plan is the complete, read-only result of Prepare: everything the
-// run would move and every note it would print. Nothing is written
-// at planning time — no directories, no temp files, no backups.
 type Plan struct {
-	// Harness and Root echo the options, resolved absolute.
 	Harness string
 	Root    string
-	// ManifestPath is the manifest the plan attributes through.
+
 	ManifestPath string
-	// Items are the recorded agent files present on disk and
-	// byte-identical to their manifest records, in fixed-ID order,
-	// that Apply moves into the backup. Nothing unsafe ever reaches
-	// this list: a modified or unrecognized fixed-role file refuses
-	// the whole scope instead.
+
 	Items []*Item
-	// AbsentIDs are the recorded agents whose files are already
-	// gone; they are reported and skipped, never an error.
+
 	AbsentIDs []string
-	// Notes carry the default_agent warning and the preservation
-	// statement.
+
 	Notes []string
-	// manifestRaw is the exact manifest bytes Prepare read, which
-	// Apply re-verifies before the first write.
+
 	manifestRaw []byte
 }
 
-// Noop reports a plan with nothing to move: an Apply on it writes
-// nothing at all.
 func (p *Plan) Noop() bool { return len(p.Items) == 0 }
 
-// Summary renders the short confirmation prompt: exactly what will
-// move and where. File contents are never included — only paths and
-// IDs.
 func (p *Plan) Summary() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Move %d agent file%s into the backup:\n", len(p.Items), pluralS(len(p.Items)))
@@ -170,8 +135,6 @@ func (p *Plan) Summary() string {
 	return b.String()
 }
 
-// Describe renders the full plan: the harness and root, every item
-// with its attribution, absent records, and notes.
 func (p *Plan) Describe() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "uninstall %s:\n", p.Harness)
@@ -193,20 +156,16 @@ func (p *Plan) Describe() string {
 	return b.String()
 }
 
-// Result reports what an Apply did.
 type Result struct {
 	Plan *Plan
-	// BackupDir is the unique directory the files were moved into.
+
 	BackupDir string
-	// Moved are the original absolute paths that moved, in order.
+
 	Moved []string
-	// ManifestRewritten reports that the manifest's records for the
-	// moved files were removed.
+
 	ManifestRewritten bool
 }
 
-// Describe renders the completed uninstall. No file contents are
-// ever printed.
 func (r *Result) Describe() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "moved %d agent file%s into %s:\n", len(r.Moved), pluralS(len(r.Moved)), r.BackupDir)
@@ -225,9 +184,6 @@ func (r *Result) Describe() string {
 	return b.String()
 }
 
-// Prepare computes the whole uninstall read-only. It never writes —
-// no directories, no temp files, no backups — so a dry run is
-// byte-for-byte state-preserving and needs no terminal.
 func Prepare(opts Options) (*Plan, error) {
 	switch opts.Harness {
 	case installmanifest.HarnessOpencode, installmanifest.HarnessClaude:
@@ -243,16 +199,10 @@ func Prepare(opts Options) (*Plan, error) {
 	}
 	plan := &Plan{Harness: opts.Harness, Root: root, ManifestPath: installmanifest.Path(root)}
 
-	// The entire ancestry of the harness root must be real
-	// directories — a symlinked HOME or intermediate directory could
-	// redirect every path this run resolves, so nothing below a
-	// symlinked ancestor is ever read or written.
 	if err := checkRealChain(root); err != nil {
 		return nil, err
 	}
 
-	// A missing root is a clean no-op: nothing was ever installed
-	// here. An existing root that is not a real directory is refused.
 	info, err := os.Lstat(root)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -276,11 +226,6 @@ func Prepare(opts Options) (*Plan, error) {
 		return nil, fmt.Errorf("checking %s: %v", agentsDir, err)
 	}
 
-	// The manifest is the only attribution this run trusts. Without
-	// it, existing fixed-role files CANNOT be recognized as
-	// kit-written — the refusal below says exactly that and never
-	// claims legacy recognition — while a state with neither manifest
-	// nor agent files is a successful no-op.
 	m, raw, err := installmanifest.Load(root)
 	if err != nil {
 		return nil, &RefusedError{Reasons: []string{err.Error()}}
@@ -325,8 +270,6 @@ func Prepare(opts Options) (*Plan, error) {
 		return nil, &RefusedError{Reasons: []string{fmt.Sprintf("refusing: the install manifest at %s records the %s harness, not %s; inspect or remove it yourself, then rerun", plan.ManifestPath, m.Harness, opts.Harness)}}
 	}
 
-	// The bookkeeping directories the backup would be created under
-	// must be real directories when they exist at all.
 	for _, dir := range []string{
 		installmanifest.Dir(root),
 		filepath.Join(installmanifest.Dir(root), "backups"),
@@ -341,12 +284,6 @@ func Prepare(opts Options) (*Plan, error) {
 		}
 	}
 
-	// Classify EVERY fixed-role candidate against the records — not
-	// just the recorded ones: a fixed-role path that exists without a
-	// record is as unattributable as one with a record whose bytes no
-	// longer match, and both block the whole scope before the config
-	// probe and before any write. Nothing unsafe is ever appended to
-	// the plan; every reason is collected and reported together.
 	items, absentIDs, reasons, cerr := classifyCandidates(agentsDir, plan.ManifestPath, m)
 	if cerr != nil {
 		return nil, cerr
@@ -357,11 +294,6 @@ func Prepare(opts Options) (*Plan, error) {
 	plan.Items = items
 	plan.AbsentIDs = absentIDs
 
-	// The one config probe: OpenCode's global config is parsed
-	// minimally, read-only, for the default_agent key, and a finding
-	// is a WARNING only — the config is never modified. Claude Code
-	// documents no default_agent equivalent and its settings.json is
-	// never read at all.
 	if opts.Harness == installmanifest.HarnessOpencode && len(plan.Items) > 0 {
 		if agent := defaultAgentInConfig(root); agent != "" {
 			for _, item := range plan.Items {
@@ -376,19 +308,6 @@ func Prepare(opts Options) (*Plan, error) {
 	return plan, nil
 }
 
-// Apply executes a confirmed plan. It re-verifies the world first —
-// the ancestry, the agents directory, the manifest's exact bytes, and
-// a fresh classification of EVERY fixed-role candidate compared with
-// the confirmed plan — and any refusal or divergence aborts with
-// NOTHING written, for the specific reason, never a generic mask. The
-// moves then proceed one rename at a time into this run's own fresh
-// backup directory, each file re-hashed immediately before its
-// rename; a later mismatch attempts to rename the earlier moves
-// back, and an undo that cannot complete is reported with the backup
-// preserved. The manifest's records for the moved files are removed
-// in the same run. No atomicity beyond each single rename is claimed;
-// the gaps between a check and its rename are the same irreducible
-// TOCTOU residual as everywhere else in this kit.
 func Apply(opts Options, plan *Plan) (*Result, error) {
 	if plan == nil {
 		return nil, errors.New("uninstall: a plan is required")
@@ -408,9 +327,6 @@ func Apply(opts Options, plan *Plan) (*Result, error) {
 	stamp := opts.Now().Format("20060102-150405")
 	root := plan.Root
 
-	// A no-op plan never writes anything — not even re-verified,
-	// because there is nothing to move and the caller already
-	// reported it as such.
 	if plan.Noop() {
 		return &Result{Plan: plan}, nil
 	}
@@ -430,10 +346,6 @@ func Apply(opts Options, plan *Plan) (*Result, error) {
 		return nil, fmt.Errorf("the state changed between confirmation and execution (the install manifest at %s changed or disappeared); nothing was written — rerun the command", plan.ManifestPath)
 	}
 
-	// The agents directory must still be the real directory it was at
-	// planning time: classification resolves every candidate path
-	// under it, and a directory swapped for a symlink would redirect
-	// them all.
 	agentsDir := filepath.Join(root, "agents")
 	if ainfo, aerr := os.Lstat(agentsDir); aerr == nil {
 		if ainfo.Mode()&os.ModeSymlink != 0 || !ainfo.IsDir() {
@@ -443,15 +355,6 @@ func Apply(opts Options, plan *Plan) (*Result, error) {
 		return nil, fmt.Errorf("checking %s: %v", agentsDir, aerr)
 	}
 
-	// The entire candidate state is re-classified — not just the
-	// planned items — and compared with the confirmed plan: a
-	// fixed-role path that appeared unrecorded, a recorded file that
-	// drifted or vanished, or a recorded agent that was absent at
-	// planning and is present now each stop the run BEFORE the first
-	// mutation, with the specific reason. The comparison covers
-	// executable state only: notes and the config probe are warnings,
-	// so a config change between confirmation and execution neither
-	// masks a real divergence nor is masked as one.
 	freshItems, freshAbsent, reasons, cerr := classifyCandidates(agentsDir, plan.ManifestPath, m)
 	if cerr != nil {
 		return nil, cerr
@@ -463,9 +366,6 @@ func Apply(opts Options, plan *Plan) (*Result, error) {
 		return nil, &RefusedError{Reasons: diverged}
 	}
 
-	// Reserve the unique backup directory. A candidate name that
-	// already holds a real directory bumps the attempt counter; one
-	// that holds anything else is refused outright.
 	backupBase := installmanifest.BackupsDir(root)
 	created, err := ensureBackupParents(root, backupBase)
 	if err != nil {
@@ -479,13 +379,7 @@ func Apply(opts Options, plan *Plan) (*Result, error) {
 
 	res := &Result{Plan: plan, BackupDir: backupDir}
 	undo := func(cause error) error {
-		// Roll the earlier moves back, newest first: each file returns
-		// by rename from the backup, so the bytes never leave the
-		// filesystem. An occupied original slot or a failed rename is
-		// reported with the backup PRESERVED — never forced, never
-		// deleted. The metadata sidecar and the directories this run
-		// created are removed only when they are provably this run's
-		// own and empty (rmdir refuses anything else).
+
 		var problems []string
 		for i := len(res.Moved) - 1; i >= 0; i-- {
 			src := res.Moved[i]
@@ -503,9 +397,7 @@ func Apply(opts Options, plan *Plan) (*Result, error) {
 			}
 		}
 		if len(problems) == 0 {
-			// Only when every file is back do the run's own
-			// artifacts go: sidecar, then the reserved directory and
-			// any parents this run created, each only if empty.
+
 			_ = os.Remove(filepath.Join(backupDir, sidecarName))
 			for i := len(created) - 1; i >= 0; i-- {
 				if rerr := os.Remove(created[i]); rerr != nil && !os.IsNotExist(rerr) {
@@ -519,9 +411,6 @@ func Apply(opts Options, plan *Plan) (*Result, error) {
 		return fmt.Errorf("%v; rolled back: every moved file was restored and this run's own empty directories were removed; the state is as it was", cause)
 	}
 
-	// The moves. Each file is re-hashed immediately before its rename
-	// and re-checked immediately after (best-effort: a surprise is
-	// reported, and the earlier moves are rolled back).
 	for _, item := range plan.Items {
 		data, err := os.ReadFile(item.Source)
 		if err != nil {
@@ -551,8 +440,6 @@ func Apply(opts Options, plan *Plan) (*Result, error) {
 		res.Moved = append(res.Moved, item.Source)
 	}
 
-	// The metadata sidecar: what moved, from where, when. It records
-	// paths, IDs, hashes, and sizes — never file contents.
 	sidecar, err := renderSidecar(plan, res, opts.Now())
 	if err != nil {
 		return nil, undo(fmt.Errorf("encoding the backup record: %v", err))
@@ -561,8 +448,6 @@ func Apply(opts Options, plan *Plan) (*Result, error) {
 		return nil, undo(fmt.Errorf("writing the backup record: %v", err))
 	}
 
-	// The manifest drops the records for the moved files, written
-	// temp-then-rename with the same drift recheck as the installers.
 	if len(res.Moved) > 0 {
 		movedIDs := make([]string, 0, len(res.Moved))
 		for _, item := range plan.Items {
@@ -592,29 +477,6 @@ func Apply(opts Options, plan *Plan) (*Result, error) {
 	return res, nil
 }
 
-// classifyCandidates sorts every fixed-role candidate under the
-// agents directory against the manifest's records, and it is the one
-// classification both Prepare and Apply run:
-//
-//   - a candidate that does not exist is fine — reported as absent
-//     when a record exists for it;
-//   - a recorded candidate that is a regular file and byte-identical
-//     to its record is an executable item;
-//   - everything else REFUSES: a recorded file whose bytes no longer
-//     match the record (drift), a fixed-role path with no record at
-//     all (unrecognized, whatever its form), a recorded or unrecorded
-//     path that is a symlink or directory, and a record whose ID or
-//     path is not a file this kit's installer writes.
-//
-// Every refusal is a reason, all reasons are collected across all
-// candidates, and nothing unsafe is ever appended to items — the
-// caller refuses the whole scope before the config probe and before
-// any write. Candidate paths are derived from the closed fixed-ID
-// set, never joined from record paths, so no record can steer the
-// scan. Unrelated IDs — files no kit installer writes — are never
-// inspected, never refused, never moved. I/O surprises (a check that
-// fails for a reason other than absence) are operational errors, not
-// refusals, and abort the classification.
 func classifyCandidates(agentsDir, manifestPath string, m *installmanifest.Manifest) (items []*Item, absentIDs []string, reasons []string, err error) {
 	recorded := make(map[string]installmanifest.AgentRecord, len(m.Agents))
 	for _, rec := range m.Agents {
@@ -672,15 +534,6 @@ func classifyCandidates(agentsDir, manifestPath string, m *installmanifest.Manif
 	return items, absentIDs, reasons, nil
 }
 
-// planDivergences compares a confirmed plan with a fresh
-// classification of the same world and names every difference
-// specifically — a recorded agent that disappeared from the
-// classification, one whose attested bytes or size no longer match the
-// confirmed item, or one that was absent at planning and is present
-// now. Classification itself has already refused anything drifted,
-// swapped, or unrecorded, so a divergence here means the world moved
-// in a way the plan did not see; the apply stops with nothing
-// written, never behind a generic "state changed" mask.
 func planDivergences(plan *Plan, freshItems []*Item, freshAbsent []string) []string {
 	planned := make(map[string]bool, len(plan.Items))
 	for _, item := range plan.Items {
@@ -706,14 +559,10 @@ func planDivergences(plan *Plan, freshItems []*Item, freshAbsent []string) []str
 			reasons = append(reasons, fmt.Sprintf("the recorded agent %s at %s was not present when the plan was confirmed and is present now; nothing was written — rerun the command", item.ID, item.Source))
 		}
 	}
-	// Absent IDs need no separate comparison: a recorded agent that
-	// was absent at planning and appears now enters freshItems (caught
-	// above), one that stays absent changes nothing, and one that was
-	// present at planning is covered by the items comparison.
+
 	return reasons
 }
 
-// isAre mirrors pluralS for "is"/"are".
 func isAre(n int) string {
 	if n == 1 {
 		return "is"
@@ -721,14 +570,8 @@ func isAre(n int) string {
 	return "are"
 }
 
-// sidecarName is the metadata sidecar written into the backup
-// directory alongside the moved files.
 const sidecarName = "uninstall-record.json"
 
-// renderSidecar encodes the backup's metadata: the harness, the
-// removal time, and one entry per moved file with its ID, original
-// relative path, recorded hash, and size — the bytes this run
-// verified byte-identical to the record before the move.
 func renderSidecar(plan *Plan, res *Result, now time.Time) ([]byte, error) {
 	type movedEntry struct {
 		ID     string `json:"id"`
@@ -806,12 +649,6 @@ func defaultAgentInConfig(root string) string {
 	return probe.DefaultAgent
 }
 
-// checkRealChain walks the prefix components of an absolute path from
-// the filesystem root down and refuses any EXISTING component that is
-// a symbolic link or not a directory. Missing components are fine:
-// they are created later, one level at a time, after this walk has
-// passed. The same shape the kit's other writers use, kept local so
-// this package depends on nothing but the manifest vocabulary.
 func checkRealChain(abs string) error {
 	if !filepath.IsAbs(abs) {
 		return fmt.Errorf("internal: the path %s is not absolute", abs)
@@ -839,9 +676,6 @@ func checkRealChain(abs string) error {
 	return nil
 }
 
-// fixedIDKnown reports whether id is one of the closed fixed agent
-// IDs the kit's installers write for both harnesses — the only IDs a
-// manifest under either root may record.
 func fixedIDKnown(id string) bool {
 	for _, fixed := range installmanifest.FixedAgentIDs {
 		if fixed == id {
@@ -851,11 +685,6 @@ func fixedIDKnown(id string) bool {
 	return false
 }
 
-// ensureBackupParents creates the missing tail of the backup parent
-// chain (.orchestra/backups/uninstall) below the harness root, one
-// level at a time with exclusive mkdir semantics, re-inspecting
-// anything that appears concurrently, and returns the directories
-// this run created, parent first.
 func ensureBackupParents(root, backupsDir string) ([]string, error) {
 	var created []string
 	cur := root
@@ -892,10 +721,6 @@ func ensureBackupParents(root, backupsDir string) ([]string, error) {
 	return created, nil
 }
 
-// reserveUniqueDir exclusively creates backupBase/<stamp>.<attempt>.
-// A name already holding a real directory bumps the attempt counter —
-// a same-second rerun is ordinary — while anything else squatting on
-// a candidate name is refused untouched.
 func reserveUniqueDir(backupBase, stamp string) (string, error) {
 	var lastErr error
 	for attempt := 1; attempt <= 999; attempt++ {
@@ -923,9 +748,6 @@ func reserveUniqueDir(backupBase, stamp string) (string, error) {
 	return "", fmt.Errorf("could not reserve a unique backup directory under %s: %v", backupBase, lastErr)
 }
 
-// writeNewExclusive creates a file with O_EXCL semantics, writes data,
-// sets the exact mode, and removes the partial file on failure — the
-// same shape the installers use.
 func writeNewExclusive(path string, data []byte) (err error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -948,10 +770,6 @@ func writeNewExclusive(path string, data []byte) (err error) {
 	return nil
 }
 
-// renameAtomic writes data to a unique O_EXCL temp file next to path
-// and renames it into place, preserving mode. Nothing observes a
-// half-written file; the original survives any failure before the
-// rename. No atomicity beyond the rename itself is claimed.
 func renameAtomic(path string, data []byte, mode os.FileMode, stamp string) error {
 	var lastErr error
 	for attempt := 1; attempt <= 999; attempt++ {

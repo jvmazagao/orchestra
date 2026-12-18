@@ -8,13 +8,6 @@ import (
 	"testing"
 )
 
-// Unit tests for the shared install manifest: strict decoding against
-// hostile input, absence handling, the safety shape checks, and the
-// pure record helpers. Every case materializes files under t.TempDir();
-// nothing outside the test's temporary tree is read or written.
-
-// writeManifestFile writes content at the manifest path under root,
-// creating the .orchestra parent as needed.
 func writeManifestFile(t *testing.T, root, content string) {
 	t.Helper()
 	p := Path(root)
@@ -26,8 +19,6 @@ func writeManifestFile(t *testing.T, root, content string) {
 	}
 }
 
-// validManifestJSON is a minimal, well-formed manifest for the
-// opencode harness with one recorded agent.
 const validManifestJSON = `{
   "schema": 1,
   "harness": "opencode",
@@ -42,8 +33,6 @@ const validManifestJSON = `{
 }
 `
 
-// wantLoadFail asserts Load(root) fails with an error whose text
-// contains want.
 func wantLoadFail(t *testing.T, root, want string) {
 	t.Helper()
 	m, raw, err := Load(root)
@@ -89,8 +78,7 @@ func TestLoadValidManifest(t *testing.T) {
 
 func TestLoadRefusesNonRegularManifest(t *testing.T) {
 	root := t.TempDir()
-	// A symlink standing where the manifest belongs: never read
-	// through it.
+
 	if err := os.MkdirAll(Dir(root), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +92,6 @@ func TestLoadRefusesNonRegularManifest(t *testing.T) {
 	}
 	wantLoadFail(t, root, "not a regular file")
 
-	// A directory standing where the manifest belongs.
 	root2 := t.TempDir()
 	if err := os.MkdirAll(Path(root2), 0o755); err != nil {
 		t.Fatal(err)

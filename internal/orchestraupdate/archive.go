@@ -12,8 +12,6 @@ import (
 	"strings"
 )
 
-// Extraction bounds. Package vars so tests can tighten them for cheap
-// failure injection; production values are generous but finite.
 var (
 	maxArchiveEntries          = 20000
 	maxExtractFileBytes  int64 = 256 << 20
@@ -93,9 +91,7 @@ func extractTarGz(tarballPath, destDir, expectedTop string) error {
 		}
 		clean := path.Clean(trimmed)
 		if clean != trimmed {
-			// Unreachable given the checks above; kept as defense in
-			// depth so a future change in path semantics still fails
-			// closed rather than accepting a non-canonical name.
+
 			return fmt.Errorf("unsafe archive entry (non-canonical path): %s", name)
 		}
 		if clean != expectedTop && !strings.HasPrefix(clean, expectedTop+"/") {
@@ -111,9 +107,7 @@ func extractTarGz(tarballPath, destDir, expectedTop string) error {
 			if err := ensureDirComponents(destDir, target, 0o755); err != nil {
 				return fmt.Errorf("creating the directory %s from the archive: %v", target, err)
 			}
-		// tar.TypeRegA is the deprecated NUL ('\x00') regular-file flag;
-		// it IS the value 0, so one case covers both spellings —
-		// listing 0 again would be a duplicate case value.
+
 		case tar.TypeReg, tar.TypeRegA:
 			if hdr.Size < 0 {
 				return fmt.Errorf("the archive entry %s declares a negative size — refusing", clean)
@@ -153,7 +147,6 @@ func extractTarGz(tarballPath, destDir, expectedTop string) error {
 	return nil
 }
 
-// joinNames lists a ReadDir's entry names for error messages.
 func joinNames(entries []os.DirEntry) string {
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
@@ -162,10 +155,6 @@ func joinNames(entries []os.DirEntry) string {
 	return strings.Join(names, ", ")
 }
 
-// impliedDirSet returns every directory a manifest's file names imply,
-// plus "." for the root. A bundle directory tree may hold exactly these
-// directories and no others — an empty or extra directory makes the tree
-// not the exact bundle the manifest describes.
 func impliedDirSet(names []string) map[string]bool {
 	dirs := map[string]bool{".": true}
 	for _, name := range names {
@@ -183,15 +172,6 @@ func impliedDirSet(names []string) map[string]bool {
 	return dirs
 }
 
-// verifyExtractedBundle checks the extracted tree against the exact
-// shape the release packaging produces, before anything is published:
-// exactly the three top-level entries (the orchestra binary, the kit/
-// directory, and the stage SHA256SUMS), a non-empty regular binary, a
-// real kit/ directory with its regular agentsync.yaml marker, and a
-// stage manifest that lists EXACTLY the files on disk (SHA256SUMS never
-// lists itself) with every hash matching. Any raced-in entry, missing
-// or extra file, or hash mismatch aborts the update. The kit's own
-// schema validation (kit.Validate) is the caller's next step.
 func verifyExtractedBundle(topDir string) error {
 	entries, err := os.ReadDir(topDir)
 	if err != nil {
@@ -277,7 +257,7 @@ func verifyExtractedBundle(topDir string) error {
 	if werr != nil {
 		return fmt.Errorf("scanning the extracted bundle: %v", werr)
 	}
-	// The manifest never lists itself.
+
 	delete(diskFiles, sumsFileName)
 	for name := range manifest {
 		if !diskFiles[name] {
@@ -315,7 +295,6 @@ func verifyExtractedBundle(topDir string) error {
 	return nil
 }
 
-// manifestNames returns a manifest's names, sorted for determinism.
 func manifestNames(manifest map[string]string) []string {
 	names := make([]string, 0, len(manifest))
 	for name := range manifest {

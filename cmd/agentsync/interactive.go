@@ -1,21 +1,5 @@
 package main
 
-// The interactive menu: "orchestra interactive" drives the same Go
-// handlers the direct commands run — install, models, uninstall, and
-// update — through huh prompts on a real terminal. No subprocess is
-// ever spawned for a flow, and no flow gains new write powers: every
-// handler is the shared core its CLI command already runs, so the
-// menu's behavior and the command's behavior cannot drift.
-//
-// A user abort at ANY prompt — a ctrl-c or escape — surfaces as
-// terminalui.ErrCancelled and ends the CURRENT operation cleanly:
-// exit 0 with a cancellation line that stops that operation before
-// any of ITS writes. It makes no blanket claim about the session:
-// operations already completed earlier in the menu keep their
-// changes. Declining the final Apply confirm is the same clean exit.
-// Exit codes: 0 completed, cancelled, or exited; 1 any operational
-// failure; 2 usage error.
-
 import (
 	"errors"
 	"flag"
@@ -24,20 +8,13 @@ import (
 	"strings"
 
 	"agentkit/internal/opencodeinstall"
+	"agentkit/internal/skillselection"
 	"agentkit/internal/terminalui"
 )
 
-// runInteractive handles the interactive menu in BOTH its forms: the
-// explicit "orchestra interactive" alias and the bare "orchestra"
-// invocation, which main normalizes to this same call. The prompts run
-// only on a real terminal — the same os.ModeCharDevice check the CLI's
-// confirm uses — and a TERM=dumb terminal is refused explicitly
-// before any form renders (terminalui never silently enables huh's
-// accessible mode).
 func runInteractive(args []string) int {
 	fs := flag.NewFlagSet("interactive", flag.ExitOnError)
-	// ExitOnError exits the process on a parse error, so Parse never
-	// returns a non-nil error here.
+
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 {
 		fmt.Fprintf(os.Stderr, "orchestra interactive: unexpected argument %q\n", fs.Arg(0))
@@ -75,17 +52,8 @@ func runInteractive(args []string) int {
 	}
 }
 
-// cancelledLine is what a declined or aborted flow prints: THIS
-// operation stops before any of its writes. It deliberately makes no
-// claim about the whole session — operations already completed
-// earlier in the menu keep their changes.
 const cancelledLine = "cancelled: this operation was not applied and wrote nothing; operations already completed earlier in this session keep their changes"
 
-// menuAbort maps one prompt error to the session's exit code: a user
-// cancellation ends the current operation cleanly — it stops before
-// any of ITS writes, while operations already completed earlier in
-// the session keep theirs — and anything else is an operational
-// failure.
 func menuAbort(err error) int {
 	if errors.Is(err, terminalui.ErrCancelled) {
 		fmt.Println(cancelledLine)
@@ -95,15 +63,8 @@ func menuAbort(err error) int {
 	return 1
 }
 
-// applyConfirm is the final gate of an interactive flow: it asks the
-// user to apply the plan the flow just printed. (false, nil) is a
-// decline; an error may be terminalui.ErrCancelled (a clean abort) or
-// an operational failure. It is a seam so the flows' plan->confirm->
-// apply ordering — and the zero-writes-on-cancel contract — are
-// pinnable without a terminal.
 type applyConfirm func() (bool, error)
 
-// uiConfirm adapts the huh apply confirm to the flow seam.
 func uiConfirm(ui *terminalui.UI) applyConfirm {
 	return func() (bool, error) { return ui.ConfirmApply() }
 }
@@ -129,23 +90,12 @@ func planConfirmApply(confirm applyConfirm, pass func(dryRun bool) int) int {
 	return pass(false)
 }
 
-// opencodeModelsFlow binds one ALREADY-collected models map to one
-// OpenCode core (install or models) and runs it through the
-// plan->confirm->apply skeleton: the preview pass and the real pass
-// receive the SAME map — the user is never asked to select anything
-// twice — and the backend re-derives and re-checks its own plan from
-// the world on every pass.
 func opencodeModelsFlow(confirm applyConfirm, models map[string]string, core func(dryRun bool, models map[string]string) int) int {
 	return planConfirmApply(confirm, func(dryRun bool) int {
 		return core(dryRun, models)
 	})
 }
 
-// confirmUI is the slice of *terminalui.UI the uninstall confirm
-// adapter needs: printing the plan body and asking the huh apply
-// question. The real UI satisfies it structurally, so the adapter's
-// runtime behavior is unchanged, and tests fake the two methods so
-// no test drives a real huh form.
 type confirmUI interface {
 	Print(text string)
 	ConfirmApply() (bool, error)
@@ -163,8 +113,6 @@ func huhUninstallConfirm(ui confirmUI) uninstallConfirm {
 	}
 }
 
-// interactiveInstall runs the install flow: pick the harness, then the
-// harness's own collector and shared core.
 func interactiveInstall(ui *terminalui.UI) int {
 	env, err := ui.SelectInstallEnv()
 	if err != nil {
@@ -181,28 +129,31 @@ func interactiveInstall(ui *terminalui.UI) int {
 }
 
 // interactiveInstallClaude runs the Claude Code install through the
-// menu's plan->confirm->apply ordering: the shared core's dry-run pass
-// prints the backend's real plan and writes nothing, the huh confirm
-// asks, and only an accepted confirm runs the install for real. The
-// flow itself stays prompt-free by design (every generated agent
-// carries "model: inherit") — the standalone "orchestra install claude
-// --global" command stays non-interactive and prompts nothing.
+// menu's ask->plan->confirm->apply ordering: the skills prompt asks the
+// starter-skill selection once — the mandatory context-task printed as
+// required, the saved selection prepopulating the rows — then the
+// shared core's dry-run pass prints the backend's real plan and writes
+// nothing, the huh confirm asks, and only an accepted confirm runs the
+// install for real with the SAME selection. The flow stays model-free
+// by design (every generated agent carries "model: inherit"), and the
+// standalone "orchestra install claude --global" command is always
+// non-interactive: its --skills flag, when given, parses the selection
+// outright, and without it the saved selection or the legacy default
+// applies — the guided menu is the only interactive skills surface.
 func interactiveInstallClaude(ui *terminalui.UI) int {
 	kitRoot, globalRoot, code := claudeSetup("")
 	if code != 0 {
 		return code
 	}
+	sel, err := selectStarterSkills(ui, kitRoot, globalRoot, skillselection.HarnessClaude)
+	if err != nil {
+		return menuAbort(err)
+	}
 	return planConfirmApply(uiConfirm(ui), func(dryRun bool) int {
-		return claudeInstallCore(kitRoot, globalRoot, dryRun)
+		return claudeInstallCore(kitRoot, globalRoot, dryRun, sel)
 	})
 }
 
-// interactiveInstallOpencode runs the OpenCode install: the collector
-// resolves models for the new agents, the review prints the resolved
-// models, the backend's own dry run prints the REAL filesystem plan —
-// writes nothing — and only an accepted apply confirm runs the same
-// models for real; the backend re-derives and re-checks everything
-// itself, and no second selection is ever offered.
 func interactiveInstallOpencode(ui *terminalui.UI) int {
 	kitRoot, globalRoot, code := opencodeSetup("install", "")
 	if code != 0 {
@@ -217,18 +168,16 @@ func interactiveInstallOpencode(ui *terminalui.UI) int {
 	if err != nil {
 		return menuAbort(err)
 	}
+	sel, err := selectStarterSkills(ui, kitRoot, globalRoot, skillselection.HarnessOpencode)
+	if err != nil {
+		return menuAbort(err)
+	}
 	ui.Print(modelsReview(opencodeinstall.FixedRoleIDs(), inspected.Preserved, models))
 	return opencodeModelsFlow(uiConfirm(ui), models, func(dryRun bool, m map[string]string) int {
-		return installOpencodeCore(kitRoot, globalRoot, dryRun, m)
+		return installOpencodeCore(kitRoot, globalRoot, dryRun, m, sel)
 	})
 }
 
-// interactiveModels runs the model-only update flow: the collector
-// resolves which agents change and everyone else keeps their own
-// file's model, the review prints the resolved models, and the
-// backend's own dry run prints the REAL plan over the merged map —
-// writes nothing — before the apply confirm; the real run receives
-// the same models, never a second selection.
 func interactiveModels(ui *terminalui.UI) int {
 	kitRoot, globalRoot, code := opencodeSetup("models", "")
 	if code != 0 {
@@ -249,9 +198,6 @@ func interactiveModels(ui *terminalui.UI) int {
 	})
 }
 
-// interactiveUninstall runs one uninstall flow through the shared
-// harness and CLI-link handlers, with the huh confirm in place of the
-// terminal "type yes" read.
 func interactiveUninstall(ui *terminalui.UI) int {
 	target, err := ui.SelectUninstallTarget()
 	if err != nil {
@@ -269,10 +215,6 @@ func interactiveUninstall(ui *terminalui.UI) int {
 	return 1
 }
 
-// interactiveUpdate asks the one network question, then runs the exact
-// core the "orchestra update" command runs. Update has no dry run and
-// the flow invents none: the confirm asks about the real network
-// action, and a decline or abort stops it with zero writes.
 func interactiveUpdate(ui *terminalui.UI) int {
 	confirm, err := ui.ConfirmUpdate()
 	if err != nil {
@@ -322,14 +264,6 @@ func selectInstallModels(ui *terminalui.UI, ids []string, current map[string]str
 	return models, nil
 }
 
-// selectModelChanges is the interactive models collector: it asks
-// which agents' models change, asks each chosen agent's new model with
-// its current one offered as the explicit keep choice, and merges every
-// UNchosen agent's current model into the result — the models update
-// requires a model for all seven, and the merged map is exactly
-// "chosen agents change, everyone else keeps the model in their own
-// file". An agent with no current model at all fails closed first: the
-// models flow needs all seven installed.
 func selectModelChanges(ui *terminalui.UI, ids []string, current map[string]string) (map[string]string, error) {
 	for _, id := range ids {
 		if current[id] == "" {
@@ -358,6 +292,55 @@ func selectModelChanges(ui *terminalui.UI, ids []string, current map[string]stri
 	return mergeKeptModels(ids, chosen, current, chosenModels)
 }
 
+func selectStarterSkills(ui *terminalui.UI, kitRoot, globalRoot, harness string) (*skillselection.Selection, error) {
+	catalog, err := skillselection.LoadCatalog(kitRoot)
+	if err != nil {
+		return nil, err
+	}
+	saved, err := skillselection.LoadSelection(globalRoot, harness)
+	if err != nil {
+		return nil, err
+	}
+	toggles := catalog.Toggles()
+	rows := make([]terminalui.Toggle, 0, len(toggles))
+	for _, t := range toggles {
+		rows = append(rows, terminalui.Toggle{Label: t.Label, Value: t.Value})
+	}
+	current := []string{}
+	if saved != nil {
+		current = selectedToggleValues(toggles, *saved)
+	} else {
+		ui.Print("no saved starter-skill selection: nothing is preselected — any starter skill already on disk is kept but not enabled until you select it\n")
+	}
+	required := catalog.MandatoryEntry()
+	chosen, err := ui.SelectSkills(fmt.Sprintf("Required (always installed): %s — %s\n", required.ID, required.Description), rows, current)
+	if err != nil {
+		return nil, err
+	}
+	sel, err := skillselection.ResolveToggles(chosen)
+	if err != nil {
+		return nil, err
+	}
+	return &sel, nil
+}
+
+func selectedToggleValues(toggles []skillselection.Toggle, saved skillselection.Selection) []string {
+	var values []string
+	for _, t := range toggles {
+		on := true
+		for _, id := range t.IDs {
+			if !saved.Has(id) {
+				on = false
+				break
+			}
+		}
+		if on {
+			values = append(values, t.Value)
+		}
+	}
+	return values
+}
+
 // listedModelChoices runs the documented `opencode models` listing and
 // maps it to the UI's choice shape. A failing listing is the caller's
 // error: the flows fail closed rather than letting the user guess
@@ -374,12 +357,6 @@ func listedModelChoices() ([]terminalui.ModelChoice, error) {
 	return choices, nil
 }
 
-// mergeKeptModels builds the complete Models map for a models run:
-// every unchosen agent keeps its current model, every chosen agent
-// takes its freshly selected one. An unchosen agent without a current
-// model cannot be kept — the error names it, and no model is ever
-// invented. The test suite drives this directly: the merge is where
-// "unchosen means keep" is pinned, with no current state lost.
 func mergeKeptModels(ids, chosen []string, current map[string]string, chosenModels map[string]string) (map[string]string, error) {
 	models := map[string]string{}
 	for _, id := range ids {
@@ -416,7 +393,6 @@ func modelsReview(ids []string, current, models map[string]string) string {
 	return b.String()
 }
 
-// unchosen returns every id in ids missing from chosen, in ids order.
 func unchosen(ids, chosen []string) []string {
 	picked := make(map[string]bool, len(chosen))
 	for _, id := range chosen {
@@ -431,8 +407,6 @@ func unchosen(ids, chosen []string) []string {
 	return skipped
 }
 
-// verbPlural mirrors plural for "need(s)": one agent needs, several
-// need.
 func verbPlural(n int) string {
 	if n == 1 {
 		return "needs"

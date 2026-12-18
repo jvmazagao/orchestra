@@ -1,10 +1,5 @@
 package orchestraupdate
 
-// Strict parsing tests for the two SHA256SUMS consumers: the
-// release-level aggregate (exactly one entry for the platform tarball)
-// and the in-bundle stage manifest. Everything here is pure data — no
-// filesystem, no network.
-
 import (
 	"strings"
 	"testing"
@@ -58,9 +53,7 @@ func TestParseSums(t *testing.T) {
 			wantErr: "not 64 lowercase hexadecimal",
 		},
 		{
-			// 64 hex characters plus two spaces make a 66-character
-			// line, so a missing name is rejected as too short before
-			// the name is ever examined — strict refusal, never repair.
+
 			name:    "missing name is refused",
 			data:    fakeSum + "  \n",
 			wantErr: "too short",

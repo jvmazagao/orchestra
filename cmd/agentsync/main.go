@@ -40,6 +40,17 @@
 // is generated with the Bash tool as a conditional, approval-gated
 // availability bound only, and it never runs the user's validation
 // suite itself.
+// Both install commands select their starter skills the same way: an
+// explicit --skills value (all, none, or a comma-separated list of
+// starter skill ids, context-task always included, the three research
+// skills one indivisible group) wins and is recorded under the harness
+// root's .orchestra/skills-selection.json inside the same transaction
+// as every other write; without the flag the saved selection applies;
+// and with neither, the legacy default of every starter skill keeps a
+// stateless install byte-identical to the pre-selection output. models
+// opencode never takes --skills — it recomposes under the saved
+// selection unchanged — and the interactive installs ask the same
+// question as a huh multiselect prepopulated from the saved selection.
 // Against existing
 // user-level Claude Code state that install is BEST EFFORT by
 // explicit user choice: a safe, cleanly identified collision is
@@ -63,6 +74,7 @@ import (
 	"agentkit/internal/kit"
 	"agentkit/internal/opencodeinstall"
 	"agentkit/internal/orchestraupdate"
+	"agentkit/internal/skillselection"
 )
 
 const usageText = `orchestra — validate an agent kit, or install it in OpenCode or Claude Code (opt-in, global-only)
@@ -71,8 +83,8 @@ Usage:
   orchestra           the interactive menu (the default when no command
                       is given; the same as "orchestra interactive")
   orchestra validate [--kit path]
-  orchestra install opencode --global [--kit path] [--dry-run]
-  orchestra install claude --global [--kit path] [--dry-run]
+  orchestra install opencode --global [--kit path] [--dry-run] [--skills list]
+  orchestra install claude --global [--kit path] [--dry-run] [--skills list]
   orchestra models opencode --global [--kit path] [--dry-run]
   orchestra plugin install opencode-subagent-sidebar --global [--kit path] [--dry-run]
   orchestra update
@@ -163,6 +175,23 @@ Flags (install opencode / models opencode):
                       directory when it is a kit root)
   --dry-run           interactive preview: prompts exactly like a real run and
                       writes nothing
+  --skills list       (install opencode only — models opencode accepts no
+                      --skills and exits 2 on it) explicit starter-skill
+                      selection: "all" for every starter skill, "none" for the
+                      mandatory context-task alone, or a comma-separated list
+                      of exact starter skill ids — the three research skills
+                      (web-research, docs-research, papers-research) are one
+                      indivisible group, named together or not at all; there
+                      is no group key. context-task is always included and
+                      never needs naming, and an explicitly empty value
+                      (--skills=) is a usage error, never a silent omission.
+                      The selection is recorded under the global root's
+                      .orchestra/skills-selection.json inside the same
+                      transaction as every other write; later runs reuse it,
+                      and models opencode recomposes under it without ever
+                      writing it. Without the flag the saved selection
+                      applies, and a machine with no saved state installs
+                      every starter skill (the pre-selection default).
 
 Flags (install claude):
   --global            required: the only supported scope. Project configuration
@@ -172,6 +201,16 @@ Flags (install claude):
                       executable, else the current directory when it is a
                       kit root)
   --dry-run           print the full plan and write nothing
+  --skills list       explicit starter-skill selection with the same grammar
+                      as install opencode's --skills ("all", "none", or a
+                      comma-separated list of exact ids — the three research
+                      skills are indivisible, named together or not at all;
+                      there is no group key, and an explicitly empty value is
+                      a usage error), recorded under
+                      ~/.claude/.orchestra/skills-selection.json and reused by
+                      every later run; without the flag the saved selection
+                      applies, and a machine with no saved state installs
+                      every starter skill (the pre-selection default)
 
 Flags (plugin install opencode-subagent-sidebar):
   --global            required: the only supported scope. Project configuration
@@ -225,18 +264,13 @@ Install behavior (opencode):
     global agents (~/.config/opencode/agents/<id>.md) — researcher as a
     primary agent you select explicitly, with default_agent still naming
     maestro for sessions that have not chosen one; starter skills
-    context-task, competitive-brief, metrics-review,
-    product-brainstorming, roadmap-update, sprint-planning,
-    stakeholder-update, synthesize-research, write-spec, commit-pr,
-    web-research, docs-research, papers-research, react, python, go,
-    project-docs, no-ai-slop are copied as global skill assets. The
-    eight product-management skills (competitive-brief through
-    write-spec) plus commit-pr, the task-scoped Git and pull-request
-    workflow skill, are granted to the maestro alone — per-task
-    working tools for the product-management tasks a request may
-    name, whose outputs stay drafts, and commit-pr applied only for
-    the task whose branch, commit, or pull request the user
-    explicitly requests.
+    context-task, commit-pr, react, python, go, web-research,
+    docs-research, papers-research, project-docs, no-ai-slop are
+    copied as global skill assets. commit-pr, the task-scoped Git
+    and pull-request workflow skill, is granted to the maestro
+    alone — per the run's selection, and applied only for the
+    task whose branch, commit, or pull request the user explicitly
+    requests.
     project-docs, the user-supplied OKF documentation skill, backs no
     role: no generated agent's skill allowlist grants it, a kit role
     that references it fails the install, and the user opts in by
@@ -330,15 +364,11 @@ Install behavior (claude):
     conditional availability bound only, never approval enforcement).
     maestro is generated without a tools line, which per Claude Code's
     documented frontmatter semantics leaves all tools available, and
-    with the documented skills field preloading ONLY context-task,
-    the eight product-management skills (competitive-brief,
-    metrics-review, product-brainstorming, roadmap-update,
-    sprint-planning, stakeholder-update, synthesize-research,
-    write-spec), and commit-pr, the task-scoped Git/PR workflow
-    skill — explicit per-agent grants for maestro, whose
-    product-management outputs stay drafts and whose commit-pr use
-    stays scoped to the task whose branch, commit, or pull request
-    the user explicitly requests. The researcher — the
+    with the documented skills field preloading ONLY context-task
+    and commit-pr, the task-scoped Git/PR workflow skill — explicit
+    per-agent grants for maestro, whose commit-pr use stays scoped
+    to the task whose branch, commit, or pull request the user
+    explicitly requests. The researcher — the
     kit's independent research principal, invoked directly (for
     example "claude --agent researcher"), never a maestro child —
     preloads exactly its three research skills (web-research,
@@ -370,10 +400,12 @@ Install behavior (claude):
   - Validation belongs to the user: no installed agent executes
     Bazel, Gazelle, format, lint, tests, or any wrapper or Make
     target that invokes them, not even via a delegated sub-agent. The
-    generated maestro file carries an overriding harness-specific
-    note superseding the neutral role's Make-verification
-    instructions; maestro reviews read-only and hands the user the
-    exact commands to run.
+    neutral maestro role now mandates a delegated post-implementation
+    validation assessment — maestro runs no checks itself — and the
+    generated maestro file's harness-specific note keeps that
+    boundary hard for this install: the validator proposes the exact
+    user-only commands and interprets the results the user supplies,
+    and maestro reviews read-only.
   - The scout and researcher role texts promise read-only shell
     investigation; under this guardrail neither agent has a shell
     tool, so that is unsupported here — each generated file says so
@@ -400,13 +432,10 @@ Install behavior (claude):
     validator proposes the exact whole list and interprets
     user-provided results instead of running the validation suite
     itself; its generated file says so.
-  - Starter skills context-task, the eight product-management skills
-    (competitive-brief, metrics-review, product-brainstorming,
-    roadmap-update, sprint-planning, stakeholder-update,
-    synthesize-research, write-spec), commit-pr, web-research,
+  - Starter skills context-task, commit-pr, web-research,
     docs-research, papers-research, react, python, go, the kit's
     user-supplied project-docs, and the upstream no-ai-slop writing
-    skill are copied into ~/.claude/skills/<id>/ — the same eighteen
+    skill are copied into ~/.claude/skills/<id>/ — the same ten
     starter skills the opencode install above copies, references/
     subdirectory included. No generated agent's skills field
     preloads project-docs or no-ai-slop, and a kit role that
@@ -417,8 +446,8 @@ Install behavior (claude):
     designer, scout, and validator cannot invoke them as skills
     (no skill-invocation tool; the files stay readable as plain
     text). maestro retains the skill-invocation tool and can invoke
-    any installed skill — context-task plus the eight
-    product-management skills are actually preloaded for it; every
+    any installed skill — context-task and commit-pr, per the run's
+    selection, are the only skills actually preloaded for it; every
     other installed skill stays unpreloaded, so invoking those
     remains maestro's own discipline, not a technical bound this
     install enforces. The builder carries
@@ -688,51 +717,16 @@ func commandArgs(args []string) []string {
 	return args
 }
 
-// kitMarker is the file whose presence as a regular file marks a
-// directory as a kit root: the same agentsync.yaml the kit schema
-// requires.
 const kitMarker = "agentsync.yaml"
 
-// version is the build version reported by the version subcommand.
-// Release builds inject it with -ldflags "-X main.version=<tag>"; a
-// local build shows the dev placeholder.
 var version = "dev"
 
-// kitRootForCommand resolves the kit directory a real command run uses:
-// the --kit flag when given, else the packaged kit beside the
-// executable, else the current directory when it is itself a kit root.
-// A failure to determine the executable or the current directory is not
-// fatal by itself: an explicit --kit still wins, and without one the
-// resolver fails closed with --kit guidance instead of guessing.
 func kitRootForCommand(kitFlag string) (string, error) {
 	executable, _ := os.Executable()
 	cwd, _ := os.Getwd()
 	return resolveKitRoot(kitFlag, executable, cwd)
 }
 
-// resolveKitRoot is the centralized kit-source resolver every command
-// shares. Its inputs are injectable for tests: explicitKit is the --kit
-// flag value ("" means the flag was not given), executable is the
-// running executable's path (symlinks are resolved here; "" means it
-// could not be determined), and cwd is the current directory (""
-// likewise).
-//
-// Resolution order, failing closed at every step:
-//
-//  1. An explicit --kit path always wins and never falls back: it must
-//     resolve to an existing directory, exactly as before.
-//  2. Otherwise the packaged layout is checked: a real directory named
-//     kit/ directly next to the executable's real path, marked by a
-//     kit/agentsync.yaml regular file. A kit/ that exists but is not a
-//     real directory, or whose marker is missing or not a regular file,
-//     is an INVALID packaged kit: the resolver fails closed instead of
-//     silently switching to the current directory.
-//  3. Otherwise the current directory is used only when it is itself a
-//     kit root (it holds an agentsync.yaml regular file) — the original
-//     run-from-the-kit-checkout workflow. Anything else is a clear
-//     error naming --kit.
-//
-// No upward, home, or registry search is ever performed.
 func resolveKitRoot(explicitKit, executable, cwd string) (string, error) {
 	if explicitKit != "" {
 		root, err := filepath.Abs(explicitKit)
@@ -749,10 +743,7 @@ func resolveKitRoot(explicitKit, executable, cwd string) (string, error) {
 		if real, err := filepath.EvalSymlinks(executable); err == nil {
 			executable = real
 		} else {
-			// The executable that started this process can no longer be
-			// resolved (for example it was removed mid-run): fall through
-			// to the current-directory rule rather than guess at a
-			// packaged-kit location.
+
 			executable = ""
 		}
 	}
@@ -781,14 +772,6 @@ func resolveKitRoot(explicitKit, executable, cwd string) (string, error) {
 	return cwd, nil
 }
 
-// packagedKitRoot checks the packaged-kit layout beside the executable's
-// real directory: a real, non-symlink directory named kit/ holding a
-// regular kitMarker file — the executable sits directly next to the
-// kit/ it serves. It returns the kit root when the layout is valid,
-// ("", nil) when no kit/ exists beside the executable at all (the
-// caller then applies its current-directory rule), and an error when a
-// kit/ exists but is not a valid packaged kit: present but invalid must
-// fail closed, never silently fall back.
 func packagedKitRoot(executable string) (string, error) {
 	dir := filepath.Join(filepath.Dir(executable), "kit")
 	info, err := os.Lstat(dir)
@@ -821,8 +804,7 @@ func packagedKitRoot(executable string) (string, error) {
 func runValidate(args []string) int {
 	fs := flag.NewFlagSet("validate", flag.ExitOnError)
 	kitPath := fs.String("kit", "", "path to the kit directory to validate (default: the packaged kit beside the orchestra executable, else the current directory when it is a kit root)")
-	// ExitOnError exits the process on a parse error, so Parse never returns
-	// a non-nil error here.
+
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 {
 		fmt.Fprintf(os.Stderr, "orchestra validate: unexpected argument %q\n", fs.Arg(0))
@@ -845,18 +827,9 @@ func runValidate(args []string) int {
 	return 1
 }
 
-// runUpdate handles "orchestra update": the anonymous, public-HTTPS-only
-// self-update that installs the latest stable release of the public
-// jvmazagao/orchestra repository into the managed layout under HOME
-// (~/opt/orchestra-<tag>-<goos>-<goarch>/ plus the ~/.local/bin/orchestra
-// command link). It takes no flags and never resolves a kit source, so
-// it works from a public checkout via go run ./cmd/agentsync update.
-// Exit codes: 0 success (including already up to date), 1 any failure
-// or safety refusal, 2 usage error.
 func runUpdate(args []string) int {
 	fs := flag.NewFlagSet("update", flag.ExitOnError)
-	// ExitOnError exits the process on a parse error, so Parse never
-	// returns a non-nil error here.
+
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 {
 		fmt.Fprintf(os.Stderr, "orchestra update: unexpected argument %q\n", fs.Arg(0))
@@ -865,10 +838,6 @@ func runUpdate(args []string) int {
 	return updateCore()
 }
 
-// updateCore runs the self-update itself: the resolved home directory,
-// the process PATH, one orchestraupdate.Run, and the result report. The
-// interactive menu runs this exact core after its huh confirm, so the
-// command and the menu cannot drift.
 func updateCore() int {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -887,8 +856,6 @@ func updateCore() int {
 	return 0
 }
 
-// printUpdateError reports a failed update. Reasons are listed one per
-// line, mirroring the other commands' error reporting.
 func printUpdateError(err error) {
 	switch typed := err.(type) {
 	case *orchestraupdate.KitInvalidError:
@@ -906,10 +873,6 @@ func printUpdateError(err error) {
 	}
 }
 
-// printUpdateResult reports a successful update: the installed (or
-// already current) release, the command link state, the kept old
-// bundle, and — printed only, never written — the PATH guidance when
-// ~/.local/bin is missing from PATH.
 func printUpdateResult(res *orchestraupdate.Result) {
 	if res.Already {
 		fmt.Printf("orchestra %s is already up to date at %s (link: %s)\n", res.Tag, res.BundleDir, res.LinkPath)
@@ -950,8 +913,8 @@ func runInstall(args []string) int {
 	global := fs.Bool("global", false, "required: install into OpenCode global configuration only")
 	kitPath := fs.String("kit", "", "path to the validated kit directory to compose (default: the packaged kit beside the orchestra executable, else the current directory when it is a kit root)")
 	dryRun := fs.Bool("dry-run", false, "interactive preview: prompts like a real run and writes nothing")
-	// ExitOnError exits the process on a parse error, so Parse never returns
-	// a non-nil error here.
+	skills := fs.String("skills", "", "explicit starter-skill selection: all, none, or a comma-separated list of starter skill ids (context-task is always included; the three research skills are named together or not at all)")
+
 	_ = fs.Parse(args[1:])
 	if fs.NArg() != 0 {
 		fmt.Fprintf(os.Stderr, "orchestra install opencode: unexpected argument %q\n", fs.Arg(0))
@@ -961,7 +924,12 @@ func runInstall(args []string) int {
 		fmt.Fprint(os.Stderr, "orchestra install opencode: --global is required: the only supported scope is OpenCode global\nconfiguration, and project configuration is never written.\n\n")
 		return 2
 	}
-	return installOrModels("install", *kitPath, *dryRun)
+	sel, reason := parseSkillsFlag(*skills, flagGiven(fs, "skills"))
+	if reason != "" {
+		fmt.Fprintf(os.Stderr, "orchestra install opencode: invalid --skills value: %s\n", reason)
+		return 2
+	}
+	return installOrModels("install", *kitPath, *dryRun, sel)
 }
 
 // runInstallClaude handles "orchestra install claude": the opt-in,
@@ -978,8 +946,8 @@ func runInstallClaude(args []string) int {
 	global := fs.Bool("global", false, "required: install into Claude Code user-level configuration only")
 	kitPath := fs.String("kit", "", "path to the validated kit directory to compose (default: the packaged kit beside the orchestra executable, else the current directory when it is a kit root)")
 	dryRun := fs.Bool("dry-run", false, "print the full plan and write nothing")
-	// ExitOnError exits the process on a parse error, so Parse never
-	// returns a non-nil error here.
+	skills := fs.String("skills", "", "explicit starter-skill selection: all, none, or a comma-separated list of starter skill ids (context-task is always included; the three research skills are named together or not at all)")
+
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 {
 		fmt.Fprintf(os.Stderr, "orchestra install claude: unexpected argument %q\n", fs.Arg(0))
@@ -989,17 +957,18 @@ func runInstallClaude(args []string) int {
 		fmt.Fprint(os.Stderr, "orchestra install claude: --global is required: the only supported scope is Claude Code user-level\nconfiguration, and project configuration is never written.\n\n")
 		return 2
 	}
+	sel, reason := parseSkillsFlag(*skills, flagGiven(fs, "skills"))
+	if reason != "" {
+		fmt.Fprintf(os.Stderr, "orchestra install claude: invalid --skills value: %s\n", reason)
+		return 2
+	}
 	kitRoot, globalRoot, code := claudeSetup(*kitPath)
 	if code != 0 {
 		return code
 	}
-	return claudeInstallCore(kitRoot, globalRoot, *dryRun)
+	return claudeInstallCore(kitRoot, globalRoot, *dryRun, sel)
 }
 
-// claudeSetup resolves the kit root and the Claude Code user-level root
-// for an install run — read-only and fail-closed, before any core runs.
-// The interactive menu runs this exact setup with the packaged-kit
-// default, so the command and the menu cannot drift.
 func claudeSetup(kitPath string) (kitRoot, globalRoot string, code int) {
 	kitRoot, err := kitRootForCommand(kitPath)
 	if err != nil {
@@ -1019,18 +988,14 @@ func claudeSetup(kitPath string) (kitRoot, globalRoot string, code int) {
 	return kitRoot, globalRoot, 0
 }
 
-// claudeInstallCore runs the Claude Code install over an already
-// resolved kit root and user-level root, then reports the plan, the
-// writes, the kept backups, and the best-effort PARTIAL state exactly
-// as the direct command does. The interactive menu runs this exact
-// core, so the command and the menu cannot drift.
-func claudeInstallCore(kitRoot, globalRoot string, dryRun bool) int {
+func claudeInstallCore(kitRoot, globalRoot string, dryRun bool, sel *skillselection.Selection) int {
 	projectDir, _ := os.Getwd()
 	res, err := claudeinstall.Run(claudeinstall.Options{
 		KitRoot:    kitRoot,
 		GlobalRoot: globalRoot,
 		ProjectDir: projectDir,
 		DryRun:     dryRun,
+		Skills:     sel,
 	})
 	if err != nil {
 		printClaudeError(err)
@@ -1092,8 +1057,7 @@ func runModels(args []string) int {
 	global := fs.Bool("global", false, "required: update models in OpenCode global configuration only")
 	kitPath := fs.String("kit", "", "path to the kit directory that produced the installed agents (default: the packaged kit beside the orchestra executable, else the current directory when it is a kit root)")
 	dryRun := fs.Bool("dry-run", false, "interactive preview: prompts like a real run and writes nothing")
-	// ExitOnError exits the process on a parse error, so Parse never returns
-	// a non-nil error here.
+
 	_ = fs.Parse(args[1:])
 	if fs.NArg() != 0 {
 		fmt.Fprintf(os.Stderr, "orchestra models opencode: unexpected argument %q\n", fs.Arg(0))
@@ -1103,7 +1067,7 @@ func runModels(args []string) int {
 		fmt.Fprint(os.Stderr, "orchestra models opencode: --global is required: the only supported scope is OpenCode global\nconfiguration, and project configuration is never written.\n\n")
 		return 2
 	}
-	return installOrModels("models", *kitPath, *dryRun)
+	return installOrModels("models", *kitPath, *dryRun, nil)
 }
 
 func runPlugin(args []string) int {
@@ -1184,22 +1148,13 @@ func pluginArg(args []string) string {
 	return args[1]
 }
 
-// installOrModels runs the shared setup and dispatch: both commands share
-// the environment refusals, the global root resolution, and the
-// interactive model prompting style (listed models, explicit choice, fail
-// closed); they differ in who gets prompted — models deliberately
-// prompts all seven fixed agents, while install prompts only new agents
-// and preserves the model line of every existing agent file — and in
-// the package call.
-func installOrModels(command, kitPath string, dryRun bool) int {
+func installOrModels(command, kitPath string, dryRun bool, sel *skillselection.Selection) int {
 	kitRoot, globalRoot, code := opencodeSetup(command, kitPath)
 	if code != 0 {
 		return code
 	}
 	if command == "models" {
-		// Deliberate model-only UX: every fixed agent gets an
-		// explicit new choice, because the only thing this command
-		// changes is the model line.
+
 		models, err := promptModelChoices(opencodeinstall.FixedRoleIDs())
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "orchestra %s opencode: %v\n", command, err)
@@ -1223,14 +1178,9 @@ func installOrModels(command, kitPath string, dryRun bool) int {
 		fmt.Fprintf(os.Stderr, "orchestra %s opencode: %v\n", command, err)
 		return 1
 	}
-	return installOpencodeCore(kitRoot, globalRoot, dryRun, models)
+	return installOpencodeCore(kitRoot, globalRoot, dryRun, models, sel)
 }
 
-// opencodeSetup resolves the environment check, the kit root, and the
-// OpenCode global root for an install or models run — read-only and
-// fail-closed, before any collector or core runs. The interactive menu
-// runs this exact setup with the packaged-kit default, so the command
-// and the menu cannot drift.
 func opencodeSetup(command, kitPath string) (kitRoot, globalRoot string, code int) {
 	if err := opencodeinstall.CheckEnvironment(os.Getenv("OPENCODE_CONFIG"), os.Getenv("OPENCODE_CONFIG_CONTENT")); err != nil {
 		fmt.Fprintf(os.Stderr, "orchestra %s opencode: %v\n", command, err)
@@ -1254,11 +1204,6 @@ func opencodeSetup(command, kitPath string) (kitRoot, globalRoot string, code in
 	return kitRoot, globalRoot, 0
 }
 
-// modelsOpencodeCore runs the model-only update over an already
-// resolved kit root and global root with an already collected Models
-// map, then reports the result exactly as the direct command does. The
-// interactive menu runs this exact core with its huh collector's map,
-// so the command and the menu cannot drift.
 func modelsOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[string]string) int {
 	res, err := opencodeinstall.RunModelsUpdate(opencodeinstall.UpdateOptions{
 		KitRoot:    kitRoot,
@@ -1279,13 +1224,7 @@ func modelsOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[stri
 	return 0
 }
 
-// installOpencodeCore runs the OpenCode install over an already
-// resolved kit root and global root with an already collected Models
-// map, then reports the plan, the replacements, the writes, and the
-// kept backups exactly as the direct command does. The interactive menu
-// runs this exact core with its huh collector's map over the new
-// agents alone, so the command and the menu cannot drift.
-func installOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[string]string) int {
+func installOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[string]string, sel *skillselection.Selection) int {
 	projectDir, _ := os.Getwd()
 	res, err := opencodeinstall.Run(opencodeinstall.Options{
 		KitRoot:    kitRoot,
@@ -1293,6 +1232,7 @@ func installOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[str
 		ProjectDir: projectDir,
 		DryRun:     dryRun,
 		Models:     models,
+		Skills:     sel,
 	})
 	if err != nil {
 		printOpencodeError(err)
@@ -1320,14 +1260,6 @@ func installOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[str
 	return 0
 }
 
-// installModels resolves the Models map for an install run from the
-// read-only inspection of the existing global state: every preserved
-// agent is announced with the model its own file keeps (it is never
-// prompted — the file's model line is the one field an install
-// preserves), and only the missing agents are prompted for an explicit
-// choice. With no missing agents it returns an empty map without
-// prompting or requiring a terminal, so rerunning an unchanged install
-// works non-interactively.
 func installModels(inspected *opencodeinstall.InstalledModels) (map[string]string, error) {
 	for _, id := range opencodeinstall.FixedRoleIDs() {
 		if model, ok := inspected.Preserved[id]; ok {
@@ -1342,13 +1274,6 @@ func installModels(inspected *opencodeinstall.InstalledModels) (map[string]strin
 	return promptModelChoices(inspected.Missing)
 }
 
-// promptModelChoices interactively collects an explicit model choice for
-// each agent in ids. It lists the available models via the documented
-// `opencode models` command, accepts a list number or a listed ID, and
-// requires a choice for every listed agent before returning. An empty
-// ids list prompts nothing and never requires a terminal; any read
-// failure or a non-interactive terminal otherwise aborts with an error
-// before any write.
 func promptModelChoices(ids []string) (map[string]string, error) {
 	choices := map[string]string{}
 	if len(ids) == 0 {
@@ -1387,9 +1312,32 @@ func promptModelChoices(ids []string) (map[string]string, error) {
 	return choices, nil
 }
 
-// resolveModelChoice maps one prompt answer to a model ID: a 1-based list
-// number or an exact listed ID. Anything else explains why it was
-// rejected.
+func parseSkillsFlag(value string, given bool) (*skillselection.Selection, string) {
+	if !given {
+		return nil, ""
+	}
+	sel, err := skillselection.ParseArg(value)
+	if err != nil {
+		return nil, err.Error()
+	}
+	return &sel, ""
+}
+
+// flagGiven reports whether the parsed flagset actually carried a flag
+// of this name: a flag's value alone cannot distinguish an explicitly
+// empty value from an omitted flag whose default is "" too, so
+// presence is read from Visit, which names only the flags the command
+// line set.
+func flagGiven(fs *flag.FlagSet, name string) bool {
+	given := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			given = true
+		}
+	})
+	return given
+}
+
 func resolveModelChoice(input string, models []opencodeinstall.ListedModel) (string, string) {
 	if input == "" {
 		return "", "an explicit model is required; nothing is written until every agent has a choice"
@@ -1408,15 +1356,11 @@ func resolveModelChoice(input string, models []opencodeinstall.ListedModel) (str
 	return "", "not in the list from `opencode models` — pick a listed number or ID"
 }
 
-// stdinIsTTY reports whether stdin is an interactive terminal.
 func stdinIsTTY() bool {
 	info, err := os.Stdin.Stat()
 	return err == nil && (info.Mode()&os.ModeCharDevice) != 0
 }
 
-// printOpencodeError reports a failed run. Reasons are listed one per
-// line; the package never quotes file contents, so error output cannot
-// leak config or secret material.
 func printOpencodeError(err error) {
 	switch typed := err.(type) {
 	case *opencodeinstall.KitInvalidError:
@@ -1434,9 +1378,6 @@ func printOpencodeError(err error) {
 	}
 }
 
-// printClaudeError reports a failed claude install. Reasons are listed
-// one per line; the package never quotes file contents, so error
-// output cannot leak configuration or secret material.
 func printClaudeError(err error) {
 	switch typed := err.(type) {
 	case *claudeinstall.KitInvalidError:

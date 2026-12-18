@@ -41,7 +41,10 @@ citation where none does:
   task. For each: path, relevant lines (file:line), and one line of
   evidence for why a change is likely.
 - **consult** — files to read for context, contracts, or integration
-  points, not expected to change. For each: path (file:line) and what it
+  points, not expected to change — the repository's applicable coding
+  policies and validation conventions included, where its own
+  instructions declare them, so the spec and the builder can obey them
+  before implementation. For each: path (file:line) and what it
   informs.
 - **hypothesis** — leads you could not verify read-only within budget
   (suspected callers, generated or build outputs, behavior visible only
@@ -107,7 +110,8 @@ it.
 - State what you read and what you skipped, and why.
 - Do not claim that any change is safe, verified, or approved. You
   discovered; maestro decides.
-- You cannot run checks; verification belongs to maestro or the
-  operator.
+- You cannot run checks; verification belongs to the delegated
+  validator's post-implementation assessment, with execution wherever
+  the repository's rules and the operator allow.
 
 Keep this file neutral: no harness-specific configuration belongs here.

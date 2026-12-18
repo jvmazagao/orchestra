@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// writeFileT writes content at path with an exact mode.
 func writeFileT(t *testing.T, path, content string, mode os.FileMode) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -23,7 +22,6 @@ func writeFileT(t *testing.T, path, content string, mode os.FileMode) {
 	}
 }
 
-// allPaths lists every path under root, relative to root.
 func allPaths(t *testing.T, root string) []string {
 	t.Helper()
 	var paths []string
@@ -166,15 +164,14 @@ func TestLoadGlobalConfigJSONC(t *testing.T) {
 	if err := json.Unmarshal(cfg.Fields["theme"], &theme); err != nil || theme.Primary != "cyan" || theme.Radius != 8 {
 		t.Errorf("theme field not preserved: %+v err=%v", theme, err)
 	}
-	// Raw values survive byte-for-byte (whitespace inside is normalized by
-	// re-marshaling, but tokens like 1.050 never change).
+
 	dec := json.NewDecoder(bytes.NewReader(cfg.Fields["existing_number"]))
 	dec.UseNumber()
 	var num json.Number
 	if err := dec.Decode(&num); err != nil || num.String() != "1.050" {
 		t.Errorf("existing_number = %v err=%v, want 1.050", num, err)
 	}
-	// The original bytes (comments and all) are kept for the backup.
+
 	if !bytes.Equal(cfg.Raw, []byte(jsoncFixture)) {
 		t.Error("Raw does not hold the original file bytes")
 	}
@@ -198,7 +195,6 @@ func TestLoadGlobalConfigAgentsAndLegacyAgentObject(t *testing.T) {
 		t.Errorf("LegacyConfigAgents = %v, want ranger", cfg.LegacyConfigAgents)
 	}
 
-	// A non-object "agent" value is legitimate legacy syntax, ignored.
 	writeFileT(t, path, `{"agent": "some-model-id"}`, 0o644)
 	cfg, err = loadGlobalConfig(path)
 	if err != nil {
@@ -208,7 +204,6 @@ func TestLoadGlobalConfigAgentsAndLegacyAgentObject(t *testing.T) {
 		t.Errorf("LegacyConfigAgents = %v, want empty", cfg.LegacyConfigAgents)
 	}
 
-	// A non-object "agents" value refuses the install instead of guessing.
 	writeFileT(t, path, `{"agents": ["not-an-object"]}`, 0o644)
 	if _, err := loadGlobalConfig(path); err == nil {
 		t.Error("non-object agents entry: want refusal")
@@ -251,7 +246,6 @@ func TestLoadGlobalConfigSanitizedErrors(t *testing.T) {
 		t.Errorf("error is not actionable: %v", err)
 	}
 
-	// A whitespace-only file is an empty object, not a refusal.
 	writeFileT(t, path, "   \n", 0o644)
 	cfg, err := loadGlobalConfig(path)
 	if err != nil {
@@ -309,9 +303,7 @@ func TestEncodeConfigPreservesUnknownValues(t *testing.T) {
 	if got := decoded["stale"]; got != "keep me" {
 		t.Errorf("stale = %v, want preserved string", got)
 	}
-	// The pre-existing default_agent value is REPLACED (user choice:
-	// replace with backup), not preserved: nothing of the old value
-	// survives anywhere in the encoded config.
+
 	if strings.Contains(string(data), `"ignored"`) {
 		t.Error("a pre-existing default_agent value was not replaced")
 	}
@@ -351,7 +343,7 @@ func TestOverrideWarnings(t *testing.T) {
 			t.Errorf("warnings missing %q: %v", want, warns)
 		}
 	}
-	// The warnings never quote or modify the plugin settings themselves.
+
 	if hasString(warns, "oh-my-opencode-slim") {
 		t.Errorf("warnings leak plugin config content: %v", warns)
 	}
@@ -374,7 +366,6 @@ func TestProjectOverrideWarnings(t *testing.T) {
 		}
 	}
 
-	// An unparsable project config is skipped, never fatal.
 	writeFileT(t, filepath.Join(project, "opencode.json"), `{broken`, 0o644)
 	warns = projectOverrideWarnings(filepath.Join(project))
 	if hasString(warns, RoleBuilder) {

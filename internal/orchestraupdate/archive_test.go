@@ -1,10 +1,5 @@
 package orchestraupdate
 
-// Extraction and bundle-verification tests: corrupt archives, unsafe
-// paths, link and special entries, duplicates, bounds, and manifest
-// mismatches — all against temporary directories and in-memory
-// archives.
-
 import (
 	"archive/tar"
 	"os"
@@ -13,8 +8,6 @@ import (
 	"testing"
 )
 
-// extractInto extracts the given archive bytes under a fresh temporary
-// directory and returns that directory.
 func extractInto(t *testing.T, data []byte, top string) string {
 	t.Helper()
 	dest := t.TempDir()
@@ -66,7 +59,7 @@ func TestExtractTarGzRefuses(t *testing.T) {
 	}{
 		{
 			name:    "not gzip at all",
-			entries: nil, // handled by raw bytes below
+			entries: nil,
 			wantErr: "",
 		},
 		{
@@ -157,8 +150,6 @@ func TestExtractTarGzRefuses(t *testing.T) {
 	}
 }
 
-// bytesToTarball writes archive bytes to a scratch file the extractor
-// can open.
 func bytesToTarball(t *testing.T, data []byte) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
@@ -226,10 +217,6 @@ func TestExtractTarGzBounds(t *testing.T) {
 	})
 }
 
-// TestExtractTarGzAcceptsLegacyNulRegular pins that the deprecated NUL
-// regular-file flag (tar.TypeRegA, the byte 0) is still accepted as a
-// regular entry: one case value covers the flag and its literal-0
-// spelling, which are the same byte.
 func TestExtractTarGzAcceptsLegacyNulRegular(t *testing.T) {
 	top := bundleDirName("v0.9.1", "darwin", "arm64")
 	data := buildTarGz(t, []tarEntry{{name: top + "/legacy", typeflag: tar.TypeRegA, data: []byte("legacy payload")}})
@@ -243,8 +230,6 @@ func TestExtractTarGzAcceptsLegacyNulRegular(t *testing.T) {
 	}
 }
 
-// extractedFixture extracts a good bundle and returns its top
-// directory, ready for verifyExtractedBundle tests.
 func extractedFixture(t *testing.T, tag string) string {
 	t.Helper()
 	dest := t.TempDir()

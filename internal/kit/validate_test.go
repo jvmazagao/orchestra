@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// toolsBlock is the default valid tools mapping used by agentsync fixtures.
 const toolsBlock = `tools:
   read:
     tiers: [maestro, fast, strong]
@@ -21,7 +20,6 @@ const toolsBlock = `tools:
     tiers: [maestro, strong]
 `
 
-// disabledTargetsBlock is a targets section with one disabled placeholder.
 const disabledTargetsBlock = `targets:
   example-target:
     maestro:
@@ -29,12 +27,10 @@ const disabledTargetsBlock = `targets:
       model: "REPLACE_WITH_INSTALLED_MODEL"
 `
 
-// agentsyncDoc assembles an agentsync.yaml from its three sections.
 func agentsyncDoc(version, tools, targets string) string {
 	return version + "\n" + tools + "\n" + targets
 }
 
-// validHooksList is a minimal valid hooks.yaml with one hook entry.
 const validHooksList = `- on: after_edit
   run: scripts/check.sh
   blocking: true
@@ -61,9 +57,9 @@ func TestValidate(t *testing.T) {
 		name     string
 		override map[string]string
 		remove   []string
-		wantErr  string // required substring in the joined errors; empty means the kit must be valid
+		wantErr  string
 	}{
-		// Valid kits.
+
 		{name: "valid kit", wantErr: ""},
 		{
 			name: "valid kit with skill and hook",
@@ -105,7 +101,6 @@ func TestValidate(t *testing.T) {
 			wantErr: "",
 		},
 
-		// Role validation.
 		{
 			name:     "role name not kebab-case",
 			override: map[string]string{"roles/maestro.md": roleDoc("Maestro", "Plans work.", "maestro", "[read]", "[]")},
@@ -131,10 +126,7 @@ func TestValidate(t *testing.T) {
 			override: map[string]string{"roles/maestro.md": roleDoc("maestro", "Plans work.", "orchestrator", "[read]", "[]")},
 			wantErr:  `model_tier "orchestrator" is not one of: maestro, fast, strong`,
 		},
-		// Role names are not a closed set: "orchestrator" is still a valid
-		// kebab-case role name that matches the file roles/orchestrator.md.
-		// Only the retired tier value is rejected, which the paired cases
-		// below isolate.
+
 		{
 			name:     "roles/orchestrator.md with maestro tier is valid",
 			override: map[string]string{"roles/orchestrator.md": roleDoc("orchestrator", "Plans work.", "maestro", "[read, search, shell, web]", "[]")},
@@ -194,7 +186,6 @@ func TestValidate(t *testing.T) {
 			wantErr:  "invalid frontmatter YAML",
 		},
 
-		// agentsync.yaml validation.
 		{
 			name:    "agentsync.yaml missing",
 			remove:  []string{"agentsync.yaml"},
@@ -336,7 +327,6 @@ func TestValidate(t *testing.T) {
 			wantErr: `tier "fast" is enabled but no tool in the tools mapping grants that tier`,
 		},
 
-		// hooks.yaml validation.
 		{
 			name:     "hooks.yaml empty list is valid",
 			override: map[string]string{"hooks.yaml": "[]\n"},
@@ -425,7 +415,6 @@ func TestValidate(t *testing.T) {
 			wantErr:  "field description not found",
 		},
 
-		// Skill validation.
 		{
 			name:     "skill missing description",
 			override: map[string]string{"skills/broken/SKILL.md": skillDoc("broken", "", "")},
@@ -467,7 +456,6 @@ func TestValidate(t *testing.T) {
 			wantErr:  "field crab not found",
 		},
 
-		// Base file and roles directory.
 		{
 			name:    "AGENTS.base.md missing",
 			remove:  []string{"AGENTS.base.md"},
@@ -542,14 +530,12 @@ func TestValidateHooksRun(t *testing.T) {
 	}
 }
 
-// TestValidateShippedKit treats this repository's own kit as the canonical
-// valid fixture: the shipped kit must always pass its own validator.
 func TestValidateShippedKit(t *testing.T) {
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("cannot locate the test source file")
 	}
-	// thisFile is <repo>/internal/kit/validate_test.go.
+
 	repoRoot := filepath.Dir(filepath.Dir(filepath.Dir(thisFile)))
 	if errs := Validate(repoRoot); len(errs) != 0 {
 		t.Fatalf("shipped kit must stay valid:\n%s", joinErrors(errs))

@@ -8,18 +8,9 @@ import (
 	"testing"
 
 	"agentkit/internal/opencodeinstall"
+	"agentkit/internal/skillselection"
 )
 
-// Unit tests for the centralized kit-source resolver (resolveKitRoot).
-// Every case injects the --kit flag value, the executable path, and the
-// current directory, materializing stand-in files under t.TempDir(): no
-// real command runs, nothing outside the test's temporary tree is ever
-// read or written, and no test depends on where the test binary itself
-// lives. The production wrapper kitRootForCommand only supplies
-// os.Executable and os.Getwd to the same resolver tested here.
-
-// resolverFixture is one resolver case's injected inputs plus the expected
-// kit root (ignored when wantErrs is set).
 type resolverFixture struct {
 	explicitKit string
 	executable  string
@@ -27,8 +18,6 @@ type resolverFixture struct {
 	want        string
 }
 
-// writeResolverFile writes content to the slash-relative path rel under
-// root, creating parent directories as needed.
 func writeResolverFile(t *testing.T, root, rel, content string) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(rel))
@@ -40,7 +29,6 @@ func writeResolverFile(t *testing.T, root, rel, content string) {
 	}
 }
 
-// resolverDir creates an empty directory at path.
 func resolverDir(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(path, 0o755); err != nil {
@@ -48,9 +36,6 @@ func resolverDir(t *testing.T, path string) {
 	}
 }
 
-// fakeExecutable materializes a stand-in orchestra executable in a bin/
-// directory under root and returns its path. The resolver only resolves
-// and stats this path; it is never executed.
 func fakeExecutable(t *testing.T, root string) string {
 	t.Helper()
 	path := filepath.Join(root, "bin", "orchestra")
@@ -63,16 +48,11 @@ func fakeExecutable(t *testing.T, root string) string {
 	return path
 }
 
-// packagedKit writes a valid packaged layout beside the directory holding
-// the executable: a kit/ directory with the kitMarker regular file.
 func packagedKit(t *testing.T, executable string) {
 	t.Helper()
 	writeResolverFile(t, filepath.Dir(executable), "kit/"+kitMarker, "version: 1\n")
 }
 
-// realPath resolves symlinks exactly the way the resolver resolves the
-// executable, so tests can state the expected packaged-kit root even on
-// symlinked temporary roots (macOS /var -> /private/var).
 func realPath(t *testing.T, path string) string {
 	t.Helper()
 	real, err := filepath.EvalSymlinks(path)
@@ -82,8 +62,6 @@ func realPath(t *testing.T, path string) string {
 	return real
 }
 
-// packagedKitWant returns the packaged kit root expected beside the
-// executable's directory once the resolver has resolved its real path.
 func packagedKitWant(t *testing.T, executable string) string {
 	t.Helper()
 	return filepath.Join(realPath(t, filepath.Dir(executable)), "kit")
@@ -164,7 +142,7 @@ func TestResolveKitRoot(t *testing.T) {
 			name: "an executable symlink resolves to the real executable's sibling kit",
 			setup: func(t *testing.T) resolverFixture {
 				root := t.TempDir()
-				// The real executable sits in real-bin beside its kit/.
+
 				realBin := filepath.Join(root, "real-bin")
 				resolverDir(t, realBin)
 				realExe := filepath.Join(realBin, "orchestra-real")
@@ -172,8 +150,7 @@ func TestResolveKitRoot(t *testing.T) {
 					t.Fatalf("write real executable: %v", err)
 				}
 				packagedKit(t, realExe)
-				// The symlink used to start the process lives elsewhere,
-				// with no kit beside it.
+
 				linkBin := filepath.Join(root, "link-bin")
 				resolverDir(t, linkBin)
 				link := filepath.Join(linkBin, "orchestra")
@@ -332,9 +309,6 @@ func TestResolveKitRoot(t *testing.T) {
 	}
 }
 
-// TestPromptModelChoicesEmptyPromptsNothing pins the non-interactive
-// rerun path: an empty prompt set collects no choices, requires no
-// terminal, and never lists models.
 func TestPromptModelChoicesEmptyPromptsNothing(t *testing.T) {
 	choices, err := promptModelChoices(nil)
 	if err != nil {
@@ -345,10 +319,6 @@ func TestPromptModelChoicesEmptyPromptsNothing(t *testing.T) {
 	}
 }
 
-// TestInstallModelsWithNoNewAgentsPromptsNothing pins the CLI side of
-// model preservation: when the read-only inspection finds every fixed
-// agent already installed, installModels returns without prompting —
-// the rerun needs no terminal and invents no model.
 func TestInstallModelsWithNoNewAgentsPromptsNothing(t *testing.T) {
 	preserved := map[string]string{}
 	for _, id := range opencodeinstall.FixedRoleIDs() {
@@ -363,9 +333,6 @@ func TestInstallModelsWithNoNewAgentsPromptsNothing(t *testing.T) {
 	}
 }
 
-// TestInstallModelsWithMissingAgentsPromptsThem pins that the CLI
-// prompts for exactly the new agents and fails closed doing so in
-// this non-interactive test context instead of inventing a model.
 func TestInstallModelsWithMissingAgentsPromptsThem(t *testing.T) {
 	models, err := installModels(&opencodeinstall.InstalledModels{
 		Preserved: map[string]string{opencodeinstall.RoleMaestro: "provider/m-maestro"},
@@ -376,22 +343,12 @@ func TestInstallModelsWithMissingAgentsPromptsThem(t *testing.T) {
 	}
 }
 
-// TestRunUpdateRejectsUnexpectedArgument pins the usage contract: an
-// unexpected argument is a usage error (exit 2) refused before any
-// network, home-directory, or filesystem work.
 func TestRunUpdateRejectsUnexpectedArgument(t *testing.T) {
 	if code := runUpdate([]string{"unexpected"}); code != 2 {
 		t.Fatalf("runUpdate code = %d, want 2", code)
 	}
 }
 
-// TestCommandArgs pins the dispatch normalization main relies on: a
-// bare orchestra invocation — no arguments at all, nil or empty —
-// maps to the explicit interactive alias, and every other argument
-// list passes through unchanged, element for element, so the switch
-// in main dispatches exactly what the user typed and the bare form
-// and the alias are indistinguishable below dispatch. Pure slice in,
-// slice out: no terminal, no exit, no command actually runs.
 func TestCommandArgs(t *testing.T) {
 	tests := []struct {
 		name string
@@ -483,6 +440,106 @@ func TestCommandArgs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := commandArgs(tt.args); !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("commandArgs(%v) = %v, want %v", tt.args, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseSkillsFlagResolvesTheGrammar(t *testing.T) {
+
+	sel, reason := parseSkillsFlag("", false)
+	if sel != nil || reason != "" {
+		t.Fatalf("omitted --skills = (%v, %q), want (nil, \"\")", sel, reason)
+	}
+
+	// An explicitly empty value is a usage error, never a silent
+	// omission: the flag's default is "" too, so only the given bit
+	// tells the two apart.
+	sel, reason = parseSkillsFlag("", true)
+	if sel != nil || reason == "" {
+		t.Fatalf("explicitly empty --skills = (%v, %q), want (nil, a usage error)", sel, reason)
+	}
+
+	// "none": the mandatory skill alone.
+	sel, reason = parseSkillsFlag("none", true)
+	if reason != "" {
+		t.Fatalf("none: unexpected reason %q", reason)
+	}
+	if sel == nil || sel.Len() != 1 || !sel.Has(skillselection.Mandatory) {
+		t.Fatalf("none = %v, want the mandatory %s alone", sel, skillselection.Mandatory)
+	}
+
+	// "all": every starter skill.
+	sel, reason = parseSkillsFlag("all", true)
+	if reason != "" {
+		t.Fatalf("all: unexpected reason %q", reason)
+	}
+	if sel.Len() != len(skillselection.IDs) {
+		t.Errorf("all selects %d skills, want all %d", sel.Len(), len(skillselection.IDs))
+	}
+
+	sel, reason = parseSkillsFlag("web-research,docs-research,papers-research , go ,commit-pr", true)
+	if reason != "" {
+		t.Fatalf("list: unexpected reason %q", reason)
+	}
+	want := []string{
+		skillselection.Mandatory,
+		"commit-pr",
+		"go",
+		"web-research",
+		"docs-research",
+		"papers-research",
+	}
+	if sel.Len() != len(want) {
+		t.Fatalf("the list selected %d skills (%s), want %d", sel.Len(), sel, len(want))
+	}
+	for _, id := range want {
+		if !sel.Has(id) {
+			t.Errorf("the selection is missing %s: %s", id, sel)
+		}
+	}
+
+	sel, reason = parseSkillsFlag("context-task", true)
+	if reason != "" || sel == nil || sel.Len() != 1 || !sel.Has(skillselection.Mandatory) {
+		t.Fatalf("context-task = (%v, %q), want the mandatory skill alone", sel, reason)
+	}
+}
+
+// TestParseSkillsFlagRefusesBadValues pins the usage-error half of the
+// glue: the group key "research", an unknown id, a case-mismatched
+// keyword, a half research group, an empty element between commas, and
+// a repeated id are all reasons with NO selection, so the command
+// exits 2 before any run resolves anything.
+func TestParseSkillsFlagRefusesBadValues(t *testing.T) {
+	values := []string{
+		"research",
+		"bogus",
+		"ALL",
+		"web-research",
+		"papers-research",
+		"go,,react",
+		"context-task,context-task",
+		" , ",
+	}
+	for _, value := range values {
+		sel, reason := parseSkillsFlag(value, true)
+		if sel != nil {
+			t.Errorf("parseSkillsFlag(%q) = %v, want no selection", value, sel)
+		}
+		if reason == "" {
+			t.Errorf("parseSkillsFlag(%q) gave no reason, want a usage error", value)
+		}
+	}
+}
+
+func TestRunInstallExplicitEmptySkillsIsAUsageError(t *testing.T) {
+	for _, args := range [][]string{
+		{"opencode", "--global", "--skills="},
+		{"claude", "--global", "--skills="},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			if code := runInstall(args); code != 2 {
+				t.Fatalf("runInstall(%v) = %d, want 2 (an explicitly empty --skills value is a usage error)", args, code)
 			}
 		})
 	}
