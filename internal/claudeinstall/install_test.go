@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"agentkit/internal/installmanifest"
 )
 
 const fixtureAgentsyncYAML = `version: 1
@@ -1228,6 +1230,71 @@ func TestRootNonDirectorySkipsWholeInstall(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestUnsafeAnchorDryRunSkipsWithoutReadingBelow(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+
+	// A regular file where the user root belongs: the manifest slot
+	// below it cannot even be probed (ENOTDIR), and dry-run planning
+	// must stay the best-effort all-skipped result, never a refusal.
+	rootFile := filepath.Join(t.TempDir(), "claude")
+	writeFileT(t, rootFile, "not a directory", 0o644)
+	res, err := runInstall(t, kit, rootFile, true, nil)
+	if err != nil {
+		t.Fatalf("dry run over a non-directory root: %v", describeInstallErr(err))
+	}
+	if !res.DryRun {
+		t.Error("a dry run must report itself as one")
+	}
+	for _, a := range res.Plan.Agents {
+		if a.Action != itemSkip || !strings.Contains(a.Reason, "not a directory") {
+			t.Errorf("agent %s = %d reason %q, want the anchor skip", a.ID, a.Action, a.Reason)
+		}
+	}
+	for _, s := range res.Plan.Skills {
+		if s.Action != itemSkip || !strings.Contains(s.Reason, "not a directory") {
+			t.Errorf("skill %s = %d reason %q, want the anchor skip", s.ID, s.Action, s.Reason)
+		}
+	}
+
+	// A symlinked user root whose behind-tree holds an undecodable
+	// manifest: reading it would follow the anchor, so no run may
+	// read it — it can neither refuse this one nor leak into any
+	// reason.
+	behind := t.TempDir()
+	writeFileT(t, installmanifest.Path(behind), "{undecodable", 0o644)
+	home := t.TempDir()
+	root := filepath.Join(home, ".claude")
+	if err := os.Symlink(behind, root); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	res, err = runInstall(t, kit, root, true, nil)
+	if err != nil {
+		t.Fatalf("dry run over a symlinked root: %v", describeInstallErr(err))
+	}
+	if !res.DryRun {
+		t.Error("a dry run must report itself as one")
+	}
+	for _, a := range res.Plan.Agents {
+		if a.Action != itemSkip || !strings.Contains(a.Reason, "symbolic link") {
+			t.Errorf("agent %s = %d reason %q, want the anchor skip", a.ID, a.Action, a.Reason)
+		}
+		if strings.Contains(a.Reason, installmanifest.Dir(behind)) {
+			t.Errorf("skip reason leaks behind-tree state: %s", a.Reason)
+		}
+	}
+	for _, s := range res.Plan.Skills {
+		if s.Action != itemSkip || !strings.Contains(s.Reason, "symbolic link") {
+			t.Errorf("skill %s = %d reason %q, want the anchor skip", s.ID, s.Action, s.Reason)
+		}
+		if strings.Contains(s.Reason, installmanifest.Dir(behind)) {
+			t.Errorf("skip reason leaks behind-tree state: %s", s.Reason)
+		}
+	}
+	if len(res.Written) != 0 || len(res.Backups) != 0 {
+		t.Errorf("the dry run wrote or kept paths: %v %v", res.Written, res.Backups)
 	}
 }
 
@@ -3828,5 +3895,289 @@ func TestNoAISlopCopiedWithoutAnyPreload(t *testing.T) {
 	}
 	if !hasString(refused.Reasons, `role grants skill "no-ai-slop"`) || !hasString(refused.Reasons, RoleBuilder) {
 		t.Errorf("refusal does not identify the no-ai-slop reference: %v", refused.Reasons)
+	}
+}
+
+// --- install manifest participation ----------------------------------
+//
+// The Claude Code installer records only the agent files it actually
+// writes in this run: there is no seeding, a skipped agent's prior
+// record is preserved verbatim, a run whose every item is skipped
+// writes no manifest at all, and an unknown or foreign manifest is a
+// hard refusal — the tool's own corrupted bookkeeping is never
+// overwritten.
+
+// recordHook returns a hook that records every stage it sees, so tests
+// can assert a stage fired or never did.
+func recordHook(stages *[]string) func(string) error {
+	return func(s string) error {
+		*stages = append(*stages, s)
+		return nil
+	}
+}
+
+// loadManifestT strictly loads the install manifest under root, failing
+// the test when it is missing or invalid.
+func loadManifestT(t *testing.T, root string) *installmanifest.Manifest {
+	t.Helper()
+	m, _, err := installmanifest.Load(root)
+	if err != nil {
+		t.Fatalf("loading the install manifest under %s: %v", root, err)
+	}
+	if m == nil {
+		t.Fatalf("no install manifest exists under %s", root)
+	}
+	return m
+}
+
+// wantAgentRecords asserts that the manifest records exactly the seven
+// fixed agents in this installer's order, each record carrying the
+// current bytes of its agent file.
+func wantAgentRecords(t *testing.T, m *installmanifest.Manifest, root string) {
+	t.Helper()
+	if len(m.Agents) != len(fixedRoles) {
+		t.Fatalf("manifest records %d agents, want %d", len(m.Agents), len(fixedRoles))
+	}
+	for i, spec := range fixedRoles {
+		rec := m.Agents[i]
+		if rec.ID != spec.id || rec.Path != installmanifest.AgentRelPath(spec.id) {
+			t.Errorf("record %d = %+v, want %s at %s", i, rec, spec.id, installmanifest.AgentRelPath(spec.id))
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(root, "agents", spec.id+".md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec.SHA256 != installmanifest.Sum(data) || rec.Bytes != int64(len(data)) {
+			t.Errorf("agent %s's record does not match its file's current bytes", spec.id)
+		}
+	}
+}
+
+func TestFreshInstallRecordsManifest(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+
+	var stages []string
+	res, err := runInstall(t, kit, global, false, recordHook(&stages))
+	if err != nil {
+		t.Fatalf("install: %v", describeInstallErr(err))
+	}
+	m := loadManifestT(t, global)
+	if m.Schema != installmanifest.Schema || m.Harness != installmanifest.HarnessClaude {
+		t.Errorf("manifest schema/harness = %d/%s", m.Schema, m.Harness)
+	}
+	wantAgentRecords(t, m, global)
+	if !hasString(stages, "manifest:write") {
+		t.Errorf("the manifest write never fired its stage: %v", stages)
+	}
+	// The manifest is bookkeeping, never a reported harness write.
+	for _, path := range res.Written {
+		if strings.Contains(path, installmanifest.Dir(global)) {
+			t.Errorf("the manifest directory leaked into Written: %s", path)
+		}
+	}
+	// The bookkeeping directory holds exactly the manifest.
+	entries, err := os.ReadDir(installmanifest.Dir(global))
+	if err != nil || len(entries) != 1 || entries[0].Name() != "install-manifest.json" {
+		t.Errorf("the bookkeeping directory holds more than the manifest: err=%v entries=%v", err, entries)
+	}
+}
+
+func TestAllAgentsSkippedWritesNoManifest(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(global, "agents")); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+
+	// Every agent skips behind the unsafe category anchor while the
+	// skills still install: nothing this run wrote is an agent file,
+	// so no manifest is written and no bookkeeping directory appears.
+	var stages []string
+	res, err := runInstall(t, kit, global, false, recordHook(&stages))
+	if err != nil {
+		t.Fatalf("best-effort install over a symlinked agents dir: %v", describeInstallErr(err))
+	}
+	for _, a := range res.Plan.Agents {
+		if a.Action != itemSkip {
+			t.Errorf("agent %s = %d, want the category skip", a.ID, a.Action)
+		}
+	}
+	if hasString(stages, "manifest:write") {
+		t.Errorf("an all-skipped run fired the manifest stage: %v", stages)
+	}
+	if _, err := os.Lstat(installmanifest.Path(global)); !os.IsNotExist(err) {
+		t.Errorf("an all-skipped run wrote a manifest (lstat: %v)", err)
+	}
+	if _, err := os.Lstat(installmanifest.Dir(global)); !os.IsNotExist(err) {
+		t.Errorf("an all-skipped run created the bookkeeping directory (lstat: %v)", err)
+	}
+	// The skills really did install, so the no-manifest result is a
+	// fact about bookkeeping, not a run that never wrote.
+	for _, id := range starterSkills {
+		if _, err := os.Stat(filepath.Join(global, "skills", id, "SKILL.md")); err != nil {
+			t.Errorf("skill %s not installed: %v", id, err)
+		}
+	}
+}
+
+func TestSkippedAgentKeepsPriorRecord(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	if _, err := runInstall(t, kit, global, false, nil); err != nil {
+		t.Fatalf("install: %v", describeInstallErr(err))
+	}
+	prior := loadManifestT(t, global)
+
+	// An uninstall-shaped hole — maestro's file and record removed —
+	// plus an ambiguous ranger name that forces ranger to skip.
+	if err := os.Remove(filepath.Join(global, "agents", RoleMaestro+".md")); err != nil {
+		t.Fatal(err)
+	}
+	trimmed := installmanifest.RemoveIDs(prior, []string{RoleMaestro})
+	data, err := trimmed.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFileT(t, installmanifest.Path(global), string(data), 0o644)
+	writeAgentFileT(t, filepath.Join(global, "agents", "team", "other.md"), RoleRanger)
+
+	var stages []string
+	res, err := runInstall(t, kit, global, false, recordHook(&stages))
+	if err != nil {
+		t.Fatalf("reinstall: %v", describeInstallErr(err))
+	}
+	for _, a := range res.Plan.Agents {
+		if a.ID == RoleRanger && a.Action != itemSkip {
+			t.Errorf("ranger = %d, want the duplicate-name skip", a.Action)
+		}
+		if a.ID == RoleMaestro && a.Action != itemCreate {
+			t.Errorf("maestro = %d, want itemCreate over the removed file", a.Action)
+		}
+	}
+
+	// The manifest holds all seven agents again: maestro's record is
+	// new, the replaced five carry the recomposed (identical) bytes,
+	// and the SKIPPED ranger's record survives verbatim.
+	m := loadManifestT(t, global)
+	wantAgentRecords(t, m, global)
+	var priorRanger installmanifest.AgentRecord
+	for _, rec := range prior.Agents {
+		if rec.ID == RoleRanger {
+			priorRanger = rec
+		}
+	}
+	for _, rec := range m.Agents {
+		if rec.ID == RoleRanger && rec != priorRanger {
+			t.Errorf("the skipped ranger's record was rewritten: got %+v want %+v", rec, priorRanger)
+		}
+	}
+	if !hasString(stages, "manifest:write") {
+		t.Errorf("a run whose records change must fire the manifest stage: %v", stages)
+	}
+}
+
+func TestRerunWithoutRecordChangeWritesNoManifest(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	if _, err := runInstall(t, kit, global, false, nil); err != nil {
+		t.Fatalf("install: %v", describeInstallErr(err))
+	}
+	before, err := os.ReadFile(installmanifest.Path(global))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A plain rerun replaces every agent with byte-identical content,
+	// so the records would not change and no manifest write happens.
+	var stages []string
+	if _, err := runInstall(t, kit, global, false, recordHook(&stages)); err != nil {
+		t.Fatalf("rerun: %v", describeInstallErr(err))
+	}
+	if hasString(stages, "manifest:write") {
+		t.Errorf("an unchanged rerun fired the manifest stage: %v", stages)
+	}
+	after, err := os.ReadFile(installmanifest.Path(global))
+	if err != nil || string(after) != string(before) {
+		t.Errorf("the unchanged rerun rewrote the manifest: err=%v", err)
+	}
+}
+
+func TestForeignManifestRefusesInstall(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+
+	cases := []struct {
+		name     string
+		manifest string
+	}{
+		{"not-json", "this is not a manifest\n"},
+		{"wrong-harness", `{"schema": 1, "harness": "opencode", "agents": []}` + "\n"},
+		{"foreign-record", `{"schema": 1, "harness": "claude", "agents": [{"id": "intruder", "path": "agents/intruder.md", "sha256": "` + strings.Repeat("0", 64) + `", "bytes": 1}]}` + "\n"},
+		{"traversal-path", `{"schema": 1, "harness": "claude", "agents": [{"id": "builder", "path": "agents/../settings.json", "sha256": "` + strings.Repeat("0", 64) + `", "bytes": 1}]}` + "\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			global := t.TempDir()
+			writeFileT(t, installmanifest.Path(global), tc.manifest, 0o644)
+			before := allPaths(t, global)
+
+			// Corrupted bookkeeping is a hard failure, never a
+			// best-effort skip — even a dry run refuses, and the
+			// unknown manifest is never overwritten.
+			_, err := runInstall(t, kit, global, true, nil)
+			if err == nil {
+				t.Fatal("a foreign manifest must refuse even a dry run")
+			}
+			refused, ok := err.(*RefusedError)
+			if !ok {
+				t.Fatalf("error type = %T, want *RefusedError:\n%s", err, describeInstallErr(err))
+			}
+			if !hasString(refused.Reasons, installmanifest.Path(global)) {
+				t.Errorf("refusal does not name the manifest: %v", refused.Reasons)
+			}
+			if _, err := runInstall(t, kit, global, false, nil); err == nil {
+				t.Fatal("a foreign manifest must refuse a real run")
+			}
+			if after := allPaths(t, global); !reflect.DeepEqual(before, after) {
+				t.Errorf("the refused run changed the tree: %v", after)
+			}
+		})
+	}
+}
+
+func TestVerifyFailureRestoresReplacedManifest(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	if _, err := runInstall(t, kit, global, false, nil); err != nil {
+		t.Fatalf("install: %v", describeInstallErr(err))
+	}
+	before, err := os.ReadFile(installmanifest.Path(global))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A hand-edited model selection forces maestro's replacement —
+	// and with it a manifest rewrite; the injected verify failure
+	// must restore the exact prior manifest bytes.
+	maestroPath := filepath.Join(global, "agents", RoleMaestro+".md")
+	editModelLineT(t, maestroPath, "claude-sonnet-4-5")
+
+	_, err = runInstall(t, kit, global, false, failedAt("verify"))
+	if err == nil {
+		t.Fatal("injected verification failure: want error")
+	}
+	after, err := os.ReadFile(installmanifest.Path(global))
+	if err != nil || string(after) != string(before) {
+		t.Errorf("the manifest was not restored byte-exactly: err=%v", err)
+	}
+	// The hand-edited maestro itself was restored whole from its
+	// backup.
+	data, err := os.ReadFile(maestroPath)
+	if err != nil || !strings.Contains(string(data), "model: claude-sonnet-4-5") {
+		t.Errorf("the hand-edited maestro was not restored: err=%v", err)
+	}
+	if got := allPaths(t, global); hasString(got, ".agentsync.backup.") {
+		t.Errorf("rollback left a backup behind: %v", got)
 	}
 }

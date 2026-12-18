@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"agentkit/internal/installmanifest"
 	"agentkit/internal/kit"
 )
 
@@ -159,15 +160,17 @@ type Options struct {
 	// Now is the clock for backup/temp naming; nil uses time.Now.
 	Now func() time.Time
 	// Hook, when non-nil, is invoked before each write stage with names
-	// "agent:<id>", "skill:<id>", "config:backup", "config:write", and
-	// "verify". For an agent planned as AgentReplace, the "agent:<id>"
-	// hook fires before its whole replace — the parent-directory and
-	// drift rechecks, the backup, and the atomic rename happen inside
-	// that one stage; no separate agent backup/write stage exists. A
-	// skill planned as preserved fires no "skill:<id>" stage at all:
-	// nothing is written for it. A non-nil error aborts the run and
-	// triggers rollback. It exists so tests can exercise rollback
-	// deterministically.
+	// "agent:<id>", "skill:<id>", "config:backup", "config:write",
+	// "manifest:write", and "verify". For an agent planned as AgentReplace,
+	// the "agent:<id>" hook fires before its whole replace — the
+	// parent-directory and drift rechecks, the backup, and the atomic
+	// rename happen inside that one stage; no separate agent backup/write
+	// stage exists. A skill planned as preserved fires no "skill:<id>"
+	// stage at all: nothing is written for it. The "manifest:write" stage
+	// fires only when the run plans a manifest mutation — a fresh
+	// manifest, new or replaced agents, or the no-op seed. A non-nil
+	// error aborts the run and triggers rollback. It exists so tests
+	// can exercise rollback deterministically.
 	Hook func(stage string) error
 }
 
@@ -314,6 +317,22 @@ func Run(opts Options) (*Result, error) {
 		return nil, &RefusedError{Reasons: conflicts}
 	}
 
+	// 5.5 The install manifest under .orchestra/ records exactly the
+	// agent files this run writes — never skills, never the config —
+	// so a later uninstall can attribute and back them up. A manifest
+	// that exists but cannot be read, or records anything this
+	// installer does not write, refuses the run: an unknown manifest
+	// is never overwritten. A run whose whole plan is byte-identical
+	// no-ops — the exact current composition — seeds the records for
+	// all seven agents, proven by that byte-identity; any other run
+	// records only its own new and replaced agents and preserves
+	// every prior record untouched. When the records would not
+	// change, nothing is written at all.
+	man, manReason := planInstallManifest(opts.GlobalRoot, agents)
+	if manReason != "" {
+		return nil, &RefusedError{Reasons: []string{manReason}}
+	}
+
 	// 6. Project overrides are warnings, never failures or writes.
 	warnings = append(warnings, projectOverrideWarnings(opts.ProjectDir)...)
 
@@ -329,9 +348,9 @@ func Run(opts Options) (*Result, error) {
 		return &Result{DryRun: true, Plan: plan}, nil
 	}
 
-	// 7. Write: agents, skills, config last, then verify.
+	// 7. Write: agents, skills, config, then the manifest, then verify.
 	w := &writer{opts: opts, stamp: stamp}
-	written, replaced, agentBackups, backupPath, err := w.writeAll(plan, cfg)
+	written, replaced, agentBackups, backupPath, err := w.writeAll(plan, cfg, man)
 	if err != nil {
 		return nil, err
 	}
@@ -775,20 +794,22 @@ type agentWriteState struct {
 	original   *AgentPlan
 }
 
-// writeAll performs the planned writes in order — agents, skills, config
-// last — and verifies every created or replaced path. On error the
-// deferred rollback removes only this run's created paths, restoring
-// every replaced agent file (most recent first) and the config from
-// their in-memory originals; each backup is removed only after its own
-// restore succeeds and preserved (named in the error) otherwise.
-func (w *writer) writeAll(plan *Plan, cfg *loadedConfig) (written, replaced []string, agentBackups []string, configBackup string, err error) {
+// writeAll performs the planned writes in order — agents, skills,
+// config, then the install manifest — and verifies every created or
+// replaced path. On error the deferred rollback removes only this
+// run's created paths, restoring every replaced agent file (most
+// recent first), the config, and the manifest from their in-memory
+// originals; each backup is removed only after its own restore
+// succeeds and preserved (named in the error) otherwise.
+func (w *writer) writeAll(plan *Plan, cfg *loadedConfig, man *manifestWrite) (written, replaced []string, agentBackups []string, configBackup string, err error) {
 	var cs *configWriteState
 	var ars []*agentWriteState
+	var ms *manifestState
 	defer func() {
 		if err == nil {
 			return
 		}
-		leftovers := w.rollback(ars, cs)
+		leftovers := w.rollback(ars, cs, ms)
 		restored := replacedTargets(ars)
 		configRestored := cs != nil && cs.replaced
 		switch {
@@ -853,10 +874,22 @@ func (w *writer) writeAll(plan *Plan, cfg *loadedConfig) (written, replaced []st
 		configBackup = cs.backupPath
 	}
 
+	// The manifest is written after every harness-facing asset, so a
+	// failure in any of those never leaves a manifest claiming files
+	// that do not exist; its own failure rolls the whole run back.
+	if man != nil {
+		if err = w.hook("manifest:write"); err != nil {
+			return nil, nil, nil, "", err
+		}
+		if ms, err = w.writeManifestFile(man); err != nil {
+			return nil, nil, nil, "", err
+		}
+	}
+
 	if err = w.hook("verify"); err != nil {
 		return nil, nil, nil, "", err
 	}
-	if err = w.verifyAll(ars, cs); err != nil {
+	if err = w.verifyAll(ars, cs, man); err != nil {
 		return nil, nil, nil, "", err
 	}
 
@@ -1130,11 +1163,26 @@ func (w *writer) createUniqueBackup(cp *ConfigPlan, cfg *loadedConfig) (string, 
 // recoverable copy of the original. Removal failures (a directory made
 // non-empty by someone else) are reported as leftovers instead of being
 // forced.
-func (w *writer) rollback(ars []*agentWriteState, cs *configWriteState) []string {
+func (w *writer) rollback(ars []*agentWriteState, cs *configWriteState, ms *manifestState) []string {
 	var leftovers []string
 	note := func(path string, err error) {
 		if err != nil && !os.IsNotExist(err) {
 			leftovers = append(leftovers, path)
+		}
+	}
+	// The manifest was written after every other asset, so it unwinds
+	// first: a manifest this run created is removed, and one it
+	// replaced is restored byte-identically from the planning-time
+	// original. A restore that cannot complete is named, never forced.
+	// The .orchestra directory this run may have created is tracked in
+	// ownDirs and removed by that sweep once it is empty.
+	if ms != nil {
+		if ms.existed {
+			if err := replaceFileAtomic(ms.path, ms.original, ms.mode, w.stamp); err != nil {
+				leftovers = append(leftovers, fmt.Sprintf("%s (rollback could not restore the install manifest)", ms.path))
+			}
+		} else {
+			note(ms.path, os.Remove(ms.path))
 		}
 	}
 	if cs != nil {
@@ -1194,12 +1242,14 @@ func (w *writer) rollback(ars []*agentWriteState, cs *configWriteState) []string
 // verifyAll re-checks every path this run created plus every replaced
 // agent and config target: each must exist, be the kind of file this
 // run wrote, and not be a symlink; a replaced target must also still
-// hold exactly the content and mode this run wrote. This catches a
-// pathological race between planning and verification; a failure
-// triggers full rollback. Preserved skills are skipped by design —
-// nothing was written for them, so nothing of this run exists there
-// to verify.
-func (w *writer) verifyAll(ars []*agentWriteState, cs *configWriteState) error {
+// hold exactly the content and mode this run wrote. When the run
+// wrote the install manifest, the file is re-read and strictly
+// re-decoded and its records must equal exactly what the run planned
+// to record. This catches a pathological race between planning and
+// verification; a failure triggers full rollback. Preserved skills are
+// skipped by design — nothing was written for them, so nothing of
+// this run exists there to verify.
+func (w *writer) verifyAll(ars []*agentWriteState, cs *configWriteState, man *manifestWrite) error {
 	for _, path := range w.ownFiles {
 		info, err := os.Lstat(path)
 		if err != nil {
@@ -1252,6 +1302,18 @@ func (w *writer) verifyAll(ars []*agentWriteState, cs *configWriteState) error {
 			return fmt.Errorf("verification failed: %s has mode %v, expected the original %v", cs.target, info.Mode().Perm(), cs.original.Mode)
 		}
 	}
+	if man != nil {
+		// The manifest must still decode strictly and hold exactly the
+		// records this run planned — anything else raced in and fails
+		// the whole run, triggering the rollback above.
+		m, raw, err := installmanifest.Load(man.root)
+		if err != nil {
+			return fmt.Errorf("verification failed: %v", err)
+		}
+		if m == nil || !bytes.Equal(raw, man.data) || !installmanifest.RecordsEqual(m.Agents, man.want) {
+			return fmt.Errorf("verification failed: the install manifest at %s does not hold exactly the records this run wrote", man.path)
+		}
+	}
 	return nil
 }
 
@@ -1301,6 +1363,183 @@ func replaceFileAtomic(path string, data []byte, mode os.FileMode, stamp string)
 		return nil
 	}
 	return fmt.Errorf("could not create a unique temp file next to %s: %v", path, lastErr)
+}
+
+// manifestWrite is the one manifest mutation an install run plans: the
+// exact bytes to store, the exact original bytes and mode for a
+// byte-identical rollback, and the parsed records verification
+// re-reads and compares. A nil manifestWrite means the run plans no
+// manifest change at all.
+type manifestWrite struct {
+	// root is the harness root the manifest lives under.
+	root string
+	// path is the manifest file's absolute location.
+	path string
+	// data is the exact encoded manifest this run stores.
+	data []byte
+	// want is the record set the stored manifest must decode back to.
+	want []installmanifest.AgentRecord
+	// prevRaw and prevMode snapshot the existing manifest for the
+	// write-time drift recheck and the rollback. existed reports
+	// whether planning saw a manifest at all.
+	prevRaw  []byte
+	prevMode os.FileMode
+	existed  bool
+}
+
+// manifestState is the write-time state of one executed manifestWrite,
+// for rollback.
+type manifestState struct {
+	path     string
+	existed  bool
+	original []byte
+	mode     os.FileMode
+}
+
+// knownFixedAgent reports whether id is one of this installer's fixed
+// role IDs — the only agent IDs a manifest under an OpenCode root may
+// record.
+func knownFixedAgent(id string) bool {
+	for _, spec := range fixedRoles {
+		if spec.id == id {
+			return true
+		}
+	}
+	return false
+}
+
+// planInstallManifest decides, read-only, whether the run mutates the
+// install manifest under root and what exactly it stores. The rules:
+//
+//   - A manifest that exists but cannot be read or strictly decoded
+//     refuses the run; an unknown manifest is never overwritten.
+//   - A manifest recording the wrong harness, an ID outside this
+//     installer's fixed roles, or a path other than agents/<id>.md
+//     is foreign state and refuses the run the same way.
+//   - Records are written for exactly the agents this run writes —
+//     AgentCreate and AgentReplace — plus, when the ENTIRE plan is
+//     byte-identical no-ops (the exact current composition, proven
+//     file by file during planning), a seed record for every agent:
+//     each file's bytes are exactly what this kit composes, so the
+//     records are attested, not guessed.
+//   - Every prior record for an agent this run did not write is
+//     preserved verbatim, and the final record set is emitted in the
+//     fixed roles' install order. When that set equals what the
+//     existing manifest already holds, the run stores nothing.
+//
+// The returned reason, when non-empty, is a refusal; the returned
+// manifestWrite is nil when no manifest write is planned.
+func planInstallManifest(root string, agents []*AgentPlan) (*manifestWrite, string) {
+	m, raw, err := installmanifest.Load(root)
+	if err != nil {
+		return nil, err.Error()
+	}
+	var mode os.FileMode
+	if m != nil {
+		if m.Harness != installmanifest.HarnessOpencode {
+			return nil, fmt.Sprintf("the install manifest at %s records the %s harness, not opencode; refusing to overwrite it — inspect or remove it yourself, then rerun", installmanifest.Path(root), m.Harness)
+		}
+		for _, rec := range m.Agents {
+			if !knownFixedAgent(rec.ID) || rec.Path != installmanifest.AgentRelPath(rec.ID) {
+				return nil, fmt.Sprintf("the install manifest at %s records the agent %s at %s, which is not a file this installer writes; refusing to overwrite it — inspect or remove it yourself, then rerun", installmanifest.Path(root), rec.ID, rec.Path)
+			}
+		}
+		info, err := os.Lstat(installmanifest.Path(root))
+		if err != nil {
+			return nil, fmt.Sprintf("checking the install manifest %s: %v", installmanifest.Path(root), err)
+		}
+		mode = info.Mode().Perm()
+	}
+	seed := true
+	for _, a := range agents {
+		if a.Action != AgentNone {
+			seed = false
+			break
+		}
+	}
+	prior := map[string]installmanifest.AgentRecord{}
+	if m != nil {
+		for _, rec := range m.Agents {
+			prior[rec.ID] = rec
+		}
+	}
+	var final []installmanifest.AgentRecord
+	for _, a := range agents {
+		switch {
+		case a.Action == AgentCreate || a.Action == AgentReplace || seed:
+			final = append(final, installmanifest.Record(a.ID, installmanifest.AgentRelPath(a.ID), []byte(a.Content)))
+		default:
+			if rec, ok := prior[a.ID]; ok {
+				final = append(final, rec)
+			}
+		}
+	}
+	if m != nil && installmanifest.RecordsEqual(m.Agents, final) {
+		return nil, ""
+	}
+	if len(final) == 0 {
+		return nil, ""
+	}
+	mf := &installmanifest.Manifest{Schema: installmanifest.Schema, Harness: installmanifest.HarnessOpencode, Agents: final}
+	data, err := mf.Encode()
+	if err != nil {
+		return nil, fmt.Sprintf("encoding the install manifest: %v", err)
+	}
+	return &manifestWrite{
+		root:     root,
+		path:     installmanifest.Path(root),
+		data:     data,
+		want:     final,
+		prevRaw:  raw,
+		prevMode: mode,
+		existed:  m != nil,
+	}, ""
+}
+
+// writeManifestFile executes one planned manifest write after
+// re-checking the slot against what planning saw: a manifest that
+// appeared, disappeared, changed bytes, or turned into anything but a
+// regular file since planning refuses the run without touching it.
+// A fresh manifest is created exclusively; an existing one is replaced
+// atomically, keeping its original mode. The manifest is deliberately
+// NOT tracked in ownFiles: its lifecycle belongs to the manifest
+// rollback state alone, and the run's Written report stays a report of
+// harness-facing assets.
+func (w *writer) writeManifestFile(man *manifestWrite) (*manifestState, error) {
+	info, err := os.Lstat(man.path)
+	switch {
+	case err == nil:
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("refusing to write the install manifest: %s is not a regular file — it was not touched", man.path)
+		}
+		if !man.existed {
+			return nil, fmt.Errorf("refusing to write the install manifest: %s appeared during this run — it was not touched; rerun the command", man.path)
+		}
+		current, err := os.ReadFile(man.path)
+		if err != nil {
+			return nil, fmt.Errorf("re-reading the install manifest %s: %v", man.path, err)
+		}
+		if !bytes.Equal(current, man.prevRaw) {
+			return nil, fmt.Errorf("the install manifest %s changed during this run — it was not overwritten; rerun the command", man.path)
+		}
+		if err := replaceFileAtomic(man.path, man.data, man.prevMode, w.stamp); err != nil {
+			return nil, err
+		}
+		return &manifestState{path: man.path, existed: true, original: man.prevRaw, mode: man.prevMode}, nil
+	case os.IsNotExist(err):
+		if man.existed {
+			return nil, fmt.Errorf("the install manifest %s disappeared during this run — refusing to continue; rerun the command", man.path)
+		}
+		if err := w.ensureParent(man.path); err != nil {
+			return nil, err
+		}
+		if err := writeNewFile(man.path, man.data, 0o644); err != nil {
+			return nil, fmt.Errorf("creating the install manifest %s: %v", man.path, err)
+		}
+		return &manifestState{path: man.path}, nil
+	default:
+		return nil, fmt.Errorf("checking the install manifest %s: %v", man.path, err)
+	}
 }
 
 // Describe renders the plan deterministically: the validated kit, the
