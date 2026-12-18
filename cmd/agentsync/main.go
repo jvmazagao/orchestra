@@ -68,6 +68,8 @@ import (
 const usageText = `orchestra — validate an agent kit, or install it in OpenCode or Claude Code (opt-in, global-only)
 
 Usage:
+  orchestra           the interactive menu (the default when no command
+                      is given; the same as "orchestra interactive")
   orchestra validate [--kit path]
   orchestra install opencode --global [--kit path] [--dry-run]
   orchestra install claude --global [--kit path] [--dry-run]
@@ -85,6 +87,10 @@ Commands:
                       Claude Code's user-level configuration only
                       (~/.claude/agents and ~/.claude/skills; never project
                       configuration, and never ~/.claude/settings.json)
+  interactive         run the interactive menu — install, models, uninstall,
+                      and update as terminal prompt flows over the exact
+                      handlers the direct commands run; a real terminal is
+                      required
   models opencode     change ONLY the model of the seven globally installed,
                       agentsync-managed OpenCode agents; nothing else is
                       touched
@@ -93,6 +99,24 @@ Commands:
                       never the global config file). Exactly one plugin
                       exists today: opencode-subagent-sidebar, the
                       experimental, non-live subagent sidebar panel
+  uninstall opencode  move the kit's RECORDED OpenCode agents from
+                      ~/.config/opencode/agents into a unique new backup
+                      directory under the same root's
+                      .orchestra/backups/uninstall/ (--global required,
+                      --dry-run previews); nothing is deleted and no skill,
+                      plugin, configuration, or prior backup is touched
+  uninstall claude    move the kit's RECORDED Claude Code agents from
+                      ~/.claude/agents into a unique new backup directory
+                      under the same root's .orchestra/backups/uninstall/
+                      (--global required, --dry-run previews); nothing is
+                      deleted and no skill, configuration, settings.json,
+                      or prior backup is touched
+  uninstall cli       move the orchestra command link
+                      (~/.local/bin/orchestra) into a unique new backup
+                      directory under ~/.local/share/orchestra/backups/
+                      uninstall/ (--dry-run previews); the managed bundles
+                      under ~/opt are kept, never deleted, and PATH and
+                      shell startup files are never touched
   update              install the latest stable public release of the
                       jvmazagao/orchestra repository into the managed
                       layout under HOME (~/opt/orchestra-<tag>-<os>-<arch>/
@@ -158,6 +182,20 @@ Flags (plugin install opencode-subagent-sidebar):
                       executable, else the current directory when it is a
                       kit root)
   --dry-run           print the full plan and write nothing
+
+Flags (uninstall opencode / uninstall claude):
+  --global            required: the only supported scope. Project configuration
+                      is never read for changes or written.
+  --dry-run           print the full plan and write nothing; no terminal is
+                      needed
+
+Flags (uninstall cli):
+  --dry-run           print the full plan and write nothing; no terminal is
+                      needed
+
+Flags (interactive):
+  (none)              every flow renders its own terminal prompts; a run
+                      without an interactive terminal fails closed
 
 Model choices (install opencode / models opencode):
   - No default or inherited model is ever written. Who gets prompted:
@@ -551,6 +589,50 @@ Update behavior (update):
   - Exit codes: 0 success (including already up to date), 1 any
     failure or safety refusal, 2 usage error.
 
+Uninstall behavior (uninstall opencode / uninstall claude / uninstall cli):
+  - Uninstall is the reverse of install and never deletes: every recorded
+    agent file (or, for cli, the one managed command link) is MOVED into a
+    unique new backup directory — <root>/.orchestra/backups/uninstall/ for
+    the harnesses, ~/.local/share/orchestra/backups/uninstall/ for the
+    link — with a sidecar record of the run. The original bytes can always
+    be restored by hand from that directory.
+  - Only files the installer's own manifest recorded are moved, and only
+    when their current bytes still match the manifest's record: a
+    modified recorded file, or any fixed-role path the manifest does
+    not record, refuses the WHOLE scope before any write — even a dry
+    run refuses. Apply re-checks the entire candidate state after the
+    confirmation and before the first move, so anything that appeared,
+    drifted, or vanished in between fails the run with nothing written
+    (moves already made in the same run are rolled back in place). An
+    unknown, foreign, or corrupted manifest refuses the run rather
+    than being overwritten or guessed from.
+  - A harness uninstall never touches skills, plugins, configuration,
+    prior backups, PATH, or shell startup files; OpenCode's global config
+    is probed minimally to warn when default_agent names an agent being
+    moved, and Claude Code's settings.json is never read. The cli
+    uninstall moves only the link: the managed bundles under ~/opt are
+    kept, never deleted, and a link pointing at a damaged bundle is
+    refused rather than moved.
+  - Exactly one target per invocation. A dry run prints the full plan and
+    writes nothing, no terminal needed. A real run requires an interactive
+    terminal and prints the plan in full first; only the literal word yes
+    proceeds — anything else, including a ctrl-d, cancels with nothing
+    written and exit 0.
+  - Exit codes: 0 success, no-op (nothing recorded is present), or clean
+    cancellation; 1 any refusal or operational failure; 2 usage error.
+
+Interactive behavior (interactive):
+  - The menu runs the flows the direct commands run — the same Go
+    handlers, never a subprocess — so a menu run and a command run cannot
+    drift in behavior.
+  - A ctrl-c or escape at ANY prompt cancels the CURRENT operation
+    cleanly: exit 0, a cancellation line that stops that operation
+    before any of its writes — operations already completed earlier in
+    the session keep their changes. Declining an apply confirm is the
+    same clean exit.
+  - The flows fail closed without an interactive terminal or on
+    TERM=dumb, pointing at the non-interactive command forms instead.
+
 The XDG_CONFIG_HOME environment variable relocates the OpenCode global
 root ($XDG_CONFIG_HOME/opencode; it must be absolute). Otherwise the
 OpenCode root is ~/.config/opencode. The Claude Code install always
@@ -559,34 +641,51 @@ override is honored.
 `
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprint(os.Stderr, usageText)
-		os.Exit(2)
-	}
-	switch os.Args[1] {
+	args := commandArgs(os.Args[1:])
+	switch args[0] {
 	case "validate":
-		os.Exit(runValidate(os.Args[2:]))
+		os.Exit(runValidate(args[1:]))
 	case "install":
-		os.Exit(runInstall(os.Args[2:]))
+		os.Exit(runInstall(args[1:]))
+	case "interactive":
+		os.Exit(runInteractive(args[1:]))
 	case "models":
-		os.Exit(runModels(os.Args[2:]))
+		os.Exit(runModels(args[1:]))
 	case "plugin":
-		os.Exit(runPlugin(os.Args[2:]))
+		os.Exit(runPlugin(args[1:]))
+	case "uninstall":
+		os.Exit(runUninstall(args[1:]))
 	case "update":
-		os.Exit(runUpdate(os.Args[2:]))
+		os.Exit(runUpdate(args[1:]))
 	case "version":
-		if len(os.Args) > 2 {
-			fmt.Fprintf(os.Stderr, "orchestra version: unexpected argument %q\n", os.Args[2])
+		if len(args) > 1 {
+			fmt.Fprintf(os.Stderr, "orchestra version: unexpected argument %q\n", args[1])
 			os.Exit(2)
 		}
 		fmt.Printf("orchestra %s\n", version)
 	case "help", "-h", "--help":
 		fmt.Print(usageText)
 	default:
-		fmt.Fprintf(os.Stderr, "orchestra: unknown command %q; supported commands are: validate, install, models, plugin, update, version\n\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, "orchestra: unknown command %q; supported commands are: validate, install, interactive, models, plugin, uninstall, update, version\n\n", args[0])
 		fmt.Fprint(os.Stderr, usageText)
 		os.Exit(2)
 	}
+}
+
+// commandArgs normalizes the command-line arguments main dispatches
+// on: a bare orchestra invocation — no arguments at all — runs the
+// interactive menu, the exact same runInteractive call the explicit
+// "orchestra interactive" alias runs, and every other argument list
+// passes through unchanged, so the bare form and the alias are
+// indistinguishable below dispatch. It is deliberately the single
+// seam between os.Args and the switch: pure, with no exit and no
+// terminal detection, so the normalization is pinnable without
+// running the binary.
+func commandArgs(args []string) []string {
+	if len(args) == 0 {
+		return []string{"interactive"}
+	}
+	return args
 }
 
 // kitMarker is the file whose presence as a regular file marks a
@@ -763,6 +862,14 @@ func runUpdate(args []string) int {
 		fmt.Fprintf(os.Stderr, "orchestra update: unexpected argument %q\n", fs.Arg(0))
 		return 2
 	}
+	return updateCore()
+}
+
+// updateCore runs the self-update itself: the resolved home directory,
+// the process PATH, one orchestraupdate.Run, and the result report. The
+// interactive menu runs this exact core after its huh confirm, so the
+// command and the menu cannot drift.
+func updateCore() int {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "orchestra update: the home directory cannot be determined: %v\n", err)
@@ -882,27 +989,48 @@ func runInstallClaude(args []string) int {
 		fmt.Fprint(os.Stderr, "orchestra install claude: --global is required: the only supported scope is Claude Code user-level\nconfiguration, and project configuration is never written.\n\n")
 		return 2
 	}
-	kitRoot, err := kitRootForCommand(*kitPath)
+	kitRoot, globalRoot, code := claudeSetup(*kitPath)
+	if code != 0 {
+		return code
+	}
+	return claudeInstallCore(kitRoot, globalRoot, *dryRun)
+}
+
+// claudeSetup resolves the kit root and the Claude Code user-level root
+// for an install run — read-only and fail-closed, before any core runs.
+// The interactive menu runs this exact setup with the packaged-kit
+// default, so the command and the menu cannot drift.
+func claudeSetup(kitPath string) (kitRoot, globalRoot string, code int) {
+	kitRoot, err := kitRootForCommand(kitPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "orchestra: %v\n", err)
-		return 2
+		return "", "", 2
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "orchestra install claude: %v\n", err)
-		return 1
+		return "", "", 1
 	}
-	globalRoot, err := claudeinstall.GlobalRoot(home)
+	globalRoot, err = claudeinstall.GlobalRoot(home)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "orchestra install claude: %v\n", err)
-		return 1
+		return "", "", 1
 	}
+	return kitRoot, globalRoot, 0
+}
+
+// claudeInstallCore runs the Claude Code install over an already
+// resolved kit root and user-level root, then reports the plan, the
+// writes, the kept backups, and the best-effort PARTIAL state exactly
+// as the direct command does. The interactive menu runs this exact
+// core, so the command and the menu cannot drift.
+func claudeInstallCore(kitRoot, globalRoot string, dryRun bool) int {
 	projectDir, _ := os.Getwd()
 	res, err := claudeinstall.Run(claudeinstall.Options{
 		KitRoot:    kitRoot,
 		GlobalRoot: globalRoot,
 		ProjectDir: projectDir,
-		DryRun:     *dryRun,
+		DryRun:     dryRun,
 	})
 	if err != nil {
 		printClaudeError(err)
@@ -1064,26 +1192,10 @@ func pluginArg(args []string) string {
 // and preserves the model line of every existing agent file — and in
 // the package call.
 func installOrModels(command, kitPath string, dryRun bool) int {
-	if err := opencodeinstall.CheckEnvironment(os.Getenv("OPENCODE_CONFIG"), os.Getenv("OPENCODE_CONFIG_CONTENT")); err != nil {
-		fmt.Fprintf(os.Stderr, "orchestra %s opencode: %v\n", command, err)
-		return 1
+	kitRoot, globalRoot, code := opencodeSetup(command, kitPath)
+	if code != 0 {
+		return code
 	}
-	kitRoot, err := kitRootForCommand(kitPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "orchestra: %v\n", err)
-		return 2
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "orchestra %s opencode: %v\n", command, err)
-		return 1
-	}
-	globalRoot, err := opencodeinstall.GlobalRoot(os.Getenv("XDG_CONFIG_HOME"), home)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "orchestra %s opencode: %v\n", command, err)
-		return 1
-	}
-
 	if command == "models" {
 		// Deliberate model-only UX: every fixed agent gets an
 		// explicit new choice, because the only thing this command
@@ -1093,23 +1205,7 @@ func installOrModels(command, kitPath string, dryRun bool) int {
 			fmt.Fprintf(os.Stderr, "orchestra %s opencode: %v\n", command, err)
 			return 1
 		}
-		res, err := opencodeinstall.RunModelsUpdate(opencodeinstall.UpdateOptions{
-			KitRoot:    kitRoot,
-			GlobalRoot: globalRoot,
-			DryRun:     dryRun,
-			NewModels:  models,
-		})
-		if err != nil {
-			printOpencodeError(err)
-			return 1
-		}
-		fmt.Print(res.Describe())
-		if res.DryRun {
-			fmt.Println("dry-run: nothing was written")
-			return 0
-		}
-		fmt.Println("model update complete: only managed agent model lines changed")
-		return 0
+		return modelsOpencodeCore(kitRoot, globalRoot, dryRun, models)
 	}
 
 	// Install: resolve, read-only and fail-closed, what the existing
@@ -1127,7 +1223,69 @@ func installOrModels(command, kitPath string, dryRun bool) int {
 		fmt.Fprintf(os.Stderr, "orchestra %s opencode: %v\n", command, err)
 		return 1
 	}
+	return installOpencodeCore(kitRoot, globalRoot, dryRun, models)
+}
 
+// opencodeSetup resolves the environment check, the kit root, and the
+// OpenCode global root for an install or models run — read-only and
+// fail-closed, before any collector or core runs. The interactive menu
+// runs this exact setup with the packaged-kit default, so the command
+// and the menu cannot drift.
+func opencodeSetup(command, kitPath string) (kitRoot, globalRoot string, code int) {
+	if err := opencodeinstall.CheckEnvironment(os.Getenv("OPENCODE_CONFIG"), os.Getenv("OPENCODE_CONFIG_CONTENT")); err != nil {
+		fmt.Fprintf(os.Stderr, "orchestra %s opencode: %v\n", command, err)
+		return "", "", 1
+	}
+	kitRoot, err := kitRootForCommand(kitPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "orchestra: %v\n", err)
+		return "", "", 2
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "orchestra %s opencode: %v\n", command, err)
+		return "", "", 1
+	}
+	globalRoot, err = opencodeinstall.GlobalRoot(os.Getenv("XDG_CONFIG_HOME"), home)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "orchestra %s opencode: %v\n", command, err)
+		return "", "", 1
+	}
+	return kitRoot, globalRoot, 0
+}
+
+// modelsOpencodeCore runs the model-only update over an already
+// resolved kit root and global root with an already collected Models
+// map, then reports the result exactly as the direct command does. The
+// interactive menu runs this exact core with its huh collector's map,
+// so the command and the menu cannot drift.
+func modelsOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[string]string) int {
+	res, err := opencodeinstall.RunModelsUpdate(opencodeinstall.UpdateOptions{
+		KitRoot:    kitRoot,
+		GlobalRoot: globalRoot,
+		DryRun:     dryRun,
+		NewModels:  models,
+	})
+	if err != nil {
+		printOpencodeError(err)
+		return 1
+	}
+	fmt.Print(res.Describe())
+	if res.DryRun {
+		fmt.Println("dry-run: nothing was written")
+		return 0
+	}
+	fmt.Println("model update complete: only managed agent model lines changed")
+	return 0
+}
+
+// installOpencodeCore runs the OpenCode install over an already
+// resolved kit root and global root with an already collected Models
+// map, then reports the plan, the replacements, the writes, and the
+// kept backups exactly as the direct command does. The interactive menu
+// runs this exact core with its huh collector's map over the new
+// agents alone, so the command and the menu cannot drift.
+func installOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[string]string) int {
 	projectDir, _ := os.Getwd()
 	res, err := opencodeinstall.Run(opencodeinstall.Options{
 		KitRoot:    kitRoot,
