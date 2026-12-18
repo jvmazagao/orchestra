@@ -1,6 +1,7 @@
 package opencodeinstall
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"agentkit/internal/installmanifest"
 	"agentkit/internal/kit"
 
 	"gopkg.in/yaml.v3"
@@ -30,7 +32,10 @@ type UpdateOptions struct {
 	// Now is the clock for backup naming; nil uses time.Now.
 	Now func() time.Time
 	// Hook, when non-nil, is invoked before each write stage with names
-	// "update:<id>" and "verify". It exists so tests can exercise
+	// "update:<id>", "manifest:write", and "verify". The
+	// "manifest:write" stage fires only when the run plans a manifest
+	// mutation (a changed model, or a legacy install whose manifest is
+	// absent and can now be seeded). It exists so tests can exercise
 	// rollback deterministically.
 	Hook func(stage string) error
 }
@@ -172,12 +177,28 @@ func RunModelsUpdate(opts UpdateOptions) (*UpdateResult, error) {
 		return nil, &RefusedError{Reasons: refused}
 	}
 
+	// The update proved every one of the seven files byte-identical to
+	// what this kit composes under each file's own model, so the
+	// manifest's final records — all seven agents, in install order,
+	// carrying each file's FINAL bytes — are attested, not guessed: a
+	// changed agent's record moves to the new hash in this same run,
+	// and an unchanged agent's record is refreshed to the bytes the
+	// run just verified. A manifest that exists but cannot be read or
+	// strictly decoded refuses the run; an unknown manifest is never
+	// overwritten. When the records would not change — every model
+	// already current over an up-to-date manifest — nothing is
+	// written.
+	man, manReason := planModelsManifest(opts.GlobalRoot, changes)
+	if manReason != "" {
+		return nil, &RefusedError{Reasons: []string{manReason}}
+	}
+
 	if opts.DryRun {
 		return &UpdateResult{DryRun: true, Updates: updates}, nil
 	}
 
 	w := &writer{opts: Options{Hook: opts.Hook}, stamp: stamp}
-	backups, err := w.applyModelChanges(changes)
+	backups, err := w.applyModelChanges(changes, man)
 	if err != nil {
 		return nil, err
 	}
@@ -227,15 +248,38 @@ type replacedFile struct {
 }
 
 // applyModelChanges backs up and atomically replaces each planned agent
-// file, then verifies the result. On any failure every replacement is
-// rolled back from the in-memory original and the backups are removed.
-func (w *writer) applyModelChanges(changes []plannedChange) (backups []string, err error) {
+// file, then updates the install manifest's records for this run's final
+// bytes, then verifies the result. On any failure every replacement is
+// rolled back from the in-memory original, the backups are removed, and
+// the manifest is restored to the bytes planning read (or removed when
+// this run created it).
+func (w *writer) applyModelChanges(changes []plannedChange, man *manifestWrite) (backups []string, err error) {
 	var replaced []replacedFile
+	var mst *manifestState
 	defer func() {
 		if err == nil {
 			return
 		}
 		leftovers := w.rollbackReplacements(replaced)
+		if mst != nil {
+			if mst.existed {
+				if rerr := replaceFileAtomic(mst.path, mst.original, mst.mode, w.stamp); rerr != nil {
+					leftovers = append(leftovers, fmt.Sprintf("%s (rollback could not restore the install manifest)", mst.path))
+				}
+			} else {
+				if rerr := os.Remove(mst.path); rerr != nil && !os.IsNotExist(rerr) {
+					leftovers = append(leftovers, mst.path)
+				}
+			}
+		}
+		// A .orchestra directory this run created for a fresh manifest
+		// is this run's own empty artifact once the manifest file above
+		// is gone; rmdir cannot touch anything that appeared inside it.
+		for i := len(w.ownDirs) - 1; i >= 0; i-- {
+			if rerr := os.Remove(w.ownDirs[i]); rerr != nil && !os.IsNotExist(rerr) {
+				leftovers = append(leftovers, w.ownDirs[i])
+			}
+		}
 		if len(leftovers) > 0 {
 			err = fmt.Errorf("%w; rollback incomplete, these paths need manual review: %s", err, strings.Join(leftovers, ", "))
 		} else {
@@ -263,6 +307,15 @@ func (w *writer) applyModelChanges(changes []plannedChange) (backups []string, e
 		backups = append(backups, backup)
 	}
 
+	if man != nil {
+		if err = w.hook("manifest:write"); err != nil {
+			return nil, err
+		}
+		if mst, err = w.writeManifestFile(man); err != nil {
+			return nil, err
+		}
+	}
+
 	if err = w.hook("verify"); err != nil {
 		return nil, err
 	}
@@ -276,6 +329,18 @@ func (w *writer) applyModelChanges(changes []plannedChange) (backups []string, e
 		}
 		if info.Mode().Perm() != rf.mode {
 			return nil, fmt.Errorf("verification failed: %s has mode %v, expected the original %v", rf.path, info.Mode().Perm(), rf.mode)
+		}
+	}
+	if man != nil {
+		// The manifest must still decode strictly and hold exactly the
+		// records this run planned — anything else raced in and fails
+		// the whole run, triggering the rollback above.
+		m, raw, err := installmanifest.Load(man.root)
+		if err != nil {
+			return nil, fmt.Errorf("verification failed: %v", err)
+		}
+		if m == nil || !bytes.Equal(raw, man.data) || !installmanifest.RecordsEqual(m.Agents, man.want) {
+			return nil, fmt.Errorf("verification failed: the install manifest at %s does not hold exactly the records this run wrote", man.path)
 		}
 	}
 	return backups, nil
@@ -333,6 +398,78 @@ func (w *writer) rollbackReplacements(replaced []replacedFile) []string {
 		}
 	}
 	return leftovers
+}
+
+// planModelsManifest decides, read-only, the manifest mutation one
+// models update plans. The update has already proven every one of the
+// seven agent files byte-identical to what this kit composes under
+// each file's own model, so the final record set — all seven agents,
+// in install order, carrying each file's FINAL bytes (the new content
+// for changed agents, the verified current bytes for unchanged ones) —
+// is attested rather than guessed: a manifest that was absent can be
+// seeded whole, and a changed agent's record moves to the new hash in
+// the same run that writes the file. The existing-manifest rules are
+// the installer's: unreadable, wrong-harness, or foreign-record
+// manifests refuse the run and are never overwritten, and when the
+// final records equal the existing ones nothing is written.
+func planModelsManifest(root string, changes []plannedChange) (*manifestWrite, string) {
+	m, raw, err := installmanifest.Load(root)
+	if err != nil {
+		return nil, err.Error()
+	}
+	var mode os.FileMode
+	if m != nil {
+		if m.Harness != installmanifest.HarnessOpencode {
+			return nil, fmt.Sprintf("the install manifest at %s records the %s harness, not opencode; refusing to overwrite it — inspect or remove it yourself, then rerun", installmanifest.Path(root), m.Harness)
+		}
+		for _, rec := range m.Agents {
+			if !knownFixedAgent(rec.ID) || rec.Path != installmanifest.AgentRelPath(rec.ID) {
+				return nil, fmt.Sprintf("the install manifest at %s records the agent %s at %s, which is not a file this installer writes; refusing to overwrite it — inspect or remove it yourself, then rerun", installmanifest.Path(root), rec.ID, rec.Path)
+			}
+		}
+		info, err := os.Lstat(installmanifest.Path(root))
+		if err != nil {
+			return nil, fmt.Sprintf("checking the install manifest %s: %v", installmanifest.Path(root), err)
+		}
+		mode = info.Mode().Perm()
+	}
+	newContent := map[string]string{}
+	for _, ch := range changes {
+		newContent[ch.id] = ch.content
+	}
+	var final []installmanifest.AgentRecord
+	for _, spec := range fixedRoles {
+		path := filepath.Join(root, "agents", spec.id+".md")
+		if content, ok := newContent[spec.id]; ok {
+			final = append(final, installmanifest.Record(spec.id, installmanifest.AgentRelPath(spec.id), []byte(content)))
+			continue
+		}
+		// An unchanged agent: planning already verified this file is
+		// exactly the kit's composition under its own model; record the
+		// verified bytes, not a stale prior record.
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Sprintf("reading %s for the install manifest: %v", path, err)
+		}
+		final = append(final, installmanifest.Record(spec.id, installmanifest.AgentRelPath(spec.id), data))
+	}
+	if m != nil && installmanifest.RecordsEqual(m.Agents, final) {
+		return nil, ""
+	}
+	mf := &installmanifest.Manifest{Schema: installmanifest.Schema, Harness: installmanifest.HarnessOpencode, Agents: final}
+	data, err := mf.Encode()
+	if err != nil {
+		return nil, fmt.Sprintf("encoding the install manifest: %v", err)
+	}
+	return &manifestWrite{
+		root:     root,
+		path:     installmanifest.Path(root),
+		data:     data,
+		want:     final,
+		prevRaw:  raw,
+		prevMode: mode,
+		existed:  m != nil,
+	}, ""
 }
 
 // Describe renders the planned or completed model updates.

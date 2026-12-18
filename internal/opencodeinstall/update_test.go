@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"agentkit/internal/installmanifest"
 )
 
 // newModelsFor returns a fresh set of model choices distinct from
@@ -413,5 +415,178 @@ func TestModelsUpdateRefusesSymlinkRootAndAgentsDir(t *testing.T) {
 	}
 	if !hasString(refused.Reasons, filepath.Join(root, "agents")+" is a symbolic link") {
 		t.Errorf("reasons = %v, want the agents dir symlink refusal", refused.Reasons)
+	}
+}
+
+// --- install manifest participation ----------------------------------
+//
+// The model-only update rewrites the manifest's records in the same
+// run it rewrites agent files: a changed agent's record moves to the
+// new hash, an unchanged agent's record is refreshed to the bytes the
+// run just verified, and a missing manifest over an installed tree is
+// seeded from those same attested bytes.
+
+func TestModelsUpdateMovesChangedRecordToNewHash(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	if _, err := runInstall(t, kit, global, false, nil); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	prior := loadManifestT(t, global)
+
+	// Only builder changes; the other six are no-ops.
+	models := validModels()
+	models[RoleBuilder] = "provider2/m2-builder"
+	if _, err := runUpdate(t, kit, global, models, false, nil); err != nil {
+		t.Fatalf("models update: %v", err)
+	}
+	m := loadManifestT(t, global)
+	wantAgentRecords(t, m, global)
+
+	// Builder's record moved to the new hash; every other record is
+	// unchanged, byte for byte.
+	var priorBuilder installmanifest.AgentRecord
+	for _, rec := range prior.Agents {
+		if rec.ID == RoleBuilder {
+			priorBuilder = rec
+		}
+	}
+	for _, rec := range m.Agents {
+		switch rec.ID {
+		case RoleBuilder:
+			if rec.SHA256 == priorBuilder.SHA256 {
+				t.Error("builder's record kept the old hash after a model change")
+			}
+		default:
+			want := priorRecordByID(t, prior, rec.ID)
+			if rec != want {
+				t.Errorf("unchanged agent %s's record moved: got %+v want %+v", rec.ID, rec, want)
+			}
+		}
+	}
+}
+
+// priorRecordByID finds one record in a parsed manifest by ID.
+func priorRecordByID(t *testing.T, m *installmanifest.Manifest, id string) installmanifest.AgentRecord {
+	t.Helper()
+	for _, rec := range m.Agents {
+		if rec.ID == id {
+			return rec
+		}
+	}
+	t.Fatalf("no record for %s in the prior manifest", id)
+	return installmanifest.AgentRecord{}
+}
+
+func TestModelsUpdateNoChangeWritesNoManifest(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	if _, err := runInstall(t, kit, global, false, nil); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	before, err := os.ReadFile(installmanifest.Path(global))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The same models the install used: nothing changes, so the
+	// refreshed records would equal what is stored and no manifest
+	// write is planned.
+	var stages []string
+	if _, err := runUpdate(t, kit, global, validModels(), false, recordHook(&stages)); err != nil {
+		t.Fatalf("unchanged models update: %v", err)
+	}
+	if hasString(stages, "manifest:write") {
+		t.Errorf("an unchanged update fired the manifest stage: %v", stages)
+	}
+	after, err := os.ReadFile(installmanifest.Path(global))
+	if err != nil || string(after) != string(before) {
+		t.Errorf("the unchanged update rewrote the manifest: err=%v", err)
+	}
+}
+
+func TestModelsUpdateVerifyFailureRestoresManifest(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	if _, err := runInstall(t, kit, global, false, nil); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	before, err := os.ReadFile(installmanifest.Path(global))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Every agent changes, so the manifest is replaced before the
+	// verify stage; the injected failure must restore its exact bytes.
+	_, err = runUpdate(t, kit, global, newModelsFor(), false, failedAt("verify"))
+	if err == nil {
+		t.Fatal("injected verification failure: want error")
+	}
+	after, err := os.ReadFile(installmanifest.Path(global))
+	if err != nil || string(after) != string(before) {
+		t.Errorf("the manifest was not restored byte-exactly: err=%v", err)
+	}
+	if got := allPaths(t, global); hasString(got, ".agentsync.backup.") {
+		t.Errorf("rollback left a backup behind: %v", got)
+	}
+}
+
+func TestModelsUpdateSeedsManifestWhenAbsent(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	if _, err := runInstall(t, kit, global, false, nil); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	// A pre-manifest install left no bookkeeping behind: the update
+	// re-verifies every file byte-for-byte, so it can attest all
+	// seven records and seed the manifest in the same run.
+	if err := os.Remove(installmanifest.Path(global)); err != nil {
+		t.Fatal(err)
+	}
+
+	models := validModels()
+	models[RoleRanger] = "provider2/m2-ranger"
+	if _, err := runUpdate(t, kit, global, models, false, nil); err != nil {
+		t.Fatalf("models update over a missing manifest: %v", err)
+	}
+	m := loadManifestT(t, global)
+	if m.Harness != installmanifest.HarnessOpencode {
+		t.Errorf("seeded manifest harness = %s, want opencode", m.Harness)
+	}
+	wantAgentRecords(t, m, global)
+}
+
+func TestModelsUpdateRefusesHostileManifest(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	if _, err := runInstall(t, kit, global, false, nil); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	maestroPath := filepath.Join(global, "agents", RoleMaestro+".md")
+	original, err := os.ReadFile(maestroPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hostile := `{"schema": 1, "harness": "opencode", "agents": [{"id": "intruder", "path": "agents/intruder.md", "sha256": "` + strings.Repeat("0", 64) + `", "bytes": 1}]}` + "\n"
+	writeFileT(t, installmanifest.Path(global), hostile, 0o644)
+	before := allPaths(t, global)
+
+	_, err = runUpdate(t, kit, global, newModelsFor(), false, nil)
+	if err == nil {
+		t.Fatal("a hostile manifest must refuse the models update")
+	}
+	refused, ok := err.(*RefusedError)
+	if !ok {
+		t.Fatalf("error type = %T, want *RefusedError:\n%s", err, describeInstallErr(err))
+	}
+	if !hasString(refused.Reasons, installmanifest.Path(global)) {
+		t.Errorf("refusal does not name the manifest: %v", refused.Reasons)
+	}
+	if after := allPaths(t, global); !reflect.DeepEqual(before, after) {
+		t.Errorf("the refused update changed the tree: %v", after)
+	}
+	if data, err := os.ReadFile(maestroPath); err != nil || string(data) != string(original) {
+		t.Errorf("the refused update touched an agent file: err=%v", err)
 	}
 }

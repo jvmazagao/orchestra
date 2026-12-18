@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -381,5 +382,108 @@ func TestInstallModelsWithMissingAgentsPromptsThem(t *testing.T) {
 func TestRunUpdateRejectsUnexpectedArgument(t *testing.T) {
 	if code := runUpdate([]string{"unexpected"}); code != 2 {
 		t.Fatalf("runUpdate code = %d, want 2", code)
+	}
+}
+
+// TestCommandArgs pins the dispatch normalization main relies on: a
+// bare orchestra invocation — no arguments at all, nil or empty —
+// maps to the explicit interactive alias, and every other argument
+// list passes through unchanged, element for element, so the switch
+// in main dispatches exactly what the user typed and the bare form
+// and the alias are indistinguishable below dispatch. Pure slice in,
+// slice out: no terminal, no exit, no command actually runs.
+func TestCommandArgs(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{
+			name: "bare orchestra maps to the interactive alias",
+			args: nil,
+			want: []string{"interactive"},
+		},
+		{
+			name: "an explicitly empty argument list maps the same way",
+			args: []string{},
+			want: []string{"interactive"},
+		},
+		{
+			name: "the explicit interactive alias passes through",
+			args: []string{"interactive"},
+			want: []string{"interactive"},
+		},
+		{
+			name: "the alias with an unexpected argument passes through for its own exit 2",
+			args: []string{"interactive", "unexpected"},
+			want: []string{"interactive", "unexpected"},
+		},
+		{
+			name: "--help passes through unchanged",
+			args: []string{"--help"},
+			want: []string{"--help"},
+		},
+		{
+			name: "-h passes through unchanged",
+			args: []string{"-h"},
+			want: []string{"-h"},
+		},
+		{
+			name: "help passes through unchanged",
+			args: []string{"help"},
+			want: []string{"help"},
+		},
+		{
+			name: "an unknown command passes through unchanged",
+			args: []string{"bogus"},
+			want: []string{"bogus"},
+		},
+		{
+			name: "version and its extra-argument refusal pass through unchanged",
+			args: []string{"version", "extra"},
+			want: []string{"version", "extra"},
+		},
+		{
+			name: "validate with --kit passes through unchanged",
+			args: []string{"validate", "--kit", "kit-checkout"},
+			want: []string{"validate", "--kit", "kit-checkout"},
+		},
+		{
+			name: "install opencode with flags passes through unchanged",
+			args: []string{"install", "opencode", "--global", "--dry-run"},
+			want: []string{"install", "opencode", "--global", "--dry-run"},
+		},
+		{
+			name: "install claude with flags passes through unchanged",
+			args: []string{"install", "claude", "--global", "--dry-run"},
+			want: []string{"install", "claude", "--global", "--dry-run"},
+		},
+		{
+			name: "models opencode with flags passes through unchanged",
+			args: []string{"models", "opencode", "--global"},
+			want: []string{"models", "opencode", "--global"},
+		},
+		{
+			name: "plugin install with flags passes through unchanged",
+			args: []string{"plugin", "install", "opencode-subagent-sidebar", "--global", "--dry-run"},
+			want: []string{"plugin", "install", "opencode-subagent-sidebar", "--global", "--dry-run"},
+		},
+		{
+			name: "uninstall with flags passes through unchanged",
+			args: []string{"uninstall", "cli", "--dry-run"},
+			want: []string{"uninstall", "cli", "--dry-run"},
+		},
+		{
+			name: "update passes through unchanged",
+			args: []string{"update"},
+			want: []string{"update"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := commandArgs(tt.args); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("commandArgs(%v) = %v, want %v", tt.args, got, tt.want)
+			}
+		})
 	}
 }

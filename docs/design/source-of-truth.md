@@ -28,7 +28,7 @@ bundle should be corrected.
 | `hooks.yaml` schema and validation rules | `schemas/README.md` (§ "hooks.yaml"), enforced in `internal/kit/validate.go` (`validateHooks`) |
 | Path traversal guard behavior | `internal/kit/kit.go` (`safeJoin`) |
 | CLI commands and exit codes | `cmd/agentsync/main.go` |
-| What is and is not implemented in the current phase | root `README.md` (Limits and Roadmap sections) |
+| What is and is not implemented in the current phase | `docs/contributing.md` (implementation status and architecture — documentation, subordinate to the code it describes) |
 | OKF v0.2 structural rules this bundle itself follows | the [OKF SPEC.md](https://github.com/GoogleCloudPlatform/open-knowledge-format/blob/main/SPEC.md) |
 
 ## Why this matters for a bundle that documents a moving target
