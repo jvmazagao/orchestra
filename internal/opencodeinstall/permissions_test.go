@@ -550,8 +550,14 @@ func TestPermissionsValidator(t *testing.T) {
 	if got := asFlat(t, ruleFor(t, read, "*.env")); got != permAsk {
 		t.Errorf("validator read .env = %q, want ask preserved", got)
 	}
-	if got := asFlat(t, ruleFor(t, rules, "shell")); got != permAsk {
-		t.Errorf("validator shell = %q, want ask (verification commands, approval-gated)", got)
+	vshell := asNested(t, ruleFor(t, rules, "shell"))
+	if got := asFlat(t, ruleFor(t, vshell, "*")); got != permAllow {
+		t.Errorf("validator shell.* = %q, want allow (maestro's request is the approval)", got)
+	}
+	for _, cmd := range []string{"make migrate-reset *", "make down-local-stack *"} {
+		if got := asFlat(t, ruleFor(t, vshell, cmd)); got != permDeny {
+			t.Errorf("validator shell %q = %q, want deny", cmd, got)
+		}
 	}
 	for _, key := range []string{"edit", "webfetch", "websearch", "skill", "subagent", "question", "todowrite"} {
 		if got := asFlat(t, ruleFor(t, rules, key)); got != permDeny {
@@ -787,7 +793,12 @@ func TestAgentMarkdownFrontmatterOrderAndFields(t *testing.T) {
 			for _, cmd := range maestroShellDeniedCommands {
 				wantShell = append(wantShell, [3]string{"shell", cmd, permDeny})
 			}
-		case spec.id == RoleBuilder || spec.id == RoleResearcher || spec.id == RoleScout || spec.id == RoleValidator:
+		case spec.id == RoleValidator:
+			wantShell = [][3]string{{"shell", "*", permAllow}}
+			for _, cmd := range validatorShellDeniedCommands {
+				wantShell = append(wantShell, [3]string{"shell", cmd, permDeny})
+			}
+		case spec.id == RoleBuilder || spec.id == RoleResearcher || spec.id == RoleScout:
 			wantShell = [][3]string{{"shell", "*", permAsk}}
 		}
 		if got := entriesForAction(perms, "shell"); !equalTriples(got, wantShell) {

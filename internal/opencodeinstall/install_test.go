@@ -358,8 +358,14 @@ func TestInstallHappyPath(t *testing.T) {
 			t.Errorf("validator %s rules = %v, want a flat allow", action, got)
 		}
 	}
-	if got := entriesForAction(perms, "shell"); !equalTriples(got, [][3]string{{"shell", "*", permAsk}}) {
-		t.Errorf("validator shell rules = %v, want a flat ask", got)
+	shell := entriesForAction(perms, "shell")
+	if len(shell) == 0 || shell[0] != [3]string{"shell", "*", permAllow} {
+		t.Errorf("validator shell rules = %v, want allow base", shell)
+	}
+	for _, e := range shell[1:] {
+		if e[2] != permDeny {
+			t.Errorf("validator shell rule %v after the base must be a deny", e)
+		}
 	}
 	for _, action := range []string{"edit", "webfetch", "websearch", "skill", "subagent", "question", "external_directory"} {
 		if got := entriesForAction(perms, action); !equalTriples(got, [][3]string{{action, "*", permDeny}}) {

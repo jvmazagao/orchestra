@@ -146,16 +146,12 @@ or conflicting wrapper is reported for the user's decision, never
 bypassed — and where no checks are provisioned it invents none: the
 uncovered criteria stay unverified, and provisioning missing
 validation is a separately scoped, approved builder task, never a
-validator edit. The user approves the entire exact list once, and
-that approval is not shell authorization — each shell call still
-requires the per-call approval the runtime or the project's
-effective instructions demand. It runs only the approved checks, and
-only where the project's effective rules allow the run: under this
-integration's operator rule no composed agent executes Bazel,
-Gazelle, format, lint, tests, or any wrapper or Make target that
-invokes them, and in agent-kit the user owns all validation, so there
-the validator proposes the exact commands and interprets
-user-provided results only. It never reads or changes `.env` files
+validator edit. The
+request from maestro is the approval, and the validator's shell is
+allowed without a per-call prompt, except for destructive and
+project-listed commands (e.g. `make migrate-reset`,
+`make down-local-stack`), which stay denied. It states the list once,
+runs it, and never edits. It never reads or changes `.env` files
 (`.env.example` is safe to read), adds no declaration schema or
 runner, makes no edits, and returns to maestro one verdict per check
 — pass, fail, or not-checked, with the exact command, exit status,

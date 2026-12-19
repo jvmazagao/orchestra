@@ -99,6 +99,32 @@ var maestroShellDeniedCommands = []string{
 	"git commit --no-verify *",
 }
 
+// validatorShellDeniedCommands are the commands the validator never
+// runs even though its shell is otherwise allowed: destructive forms
+// and the project-listed ones (plinky). Static and prefix-shaped, so
+// not complete argument validation — the role text's Never list and
+// the project's own rules remain the real boundary.
+var validatorShellDeniedCommands = []string{
+	"make migrate-reset *",
+	"make down-local-stack *",
+	"rm -rf *",
+	"git push *",
+	"git reset --hard *",
+	"git clean *",
+	"cat *.env",
+	"cat .env *",
+}
+
+// validatorShellRules lets the validator run the checks maestro asked
+// for without a per-call prompt: the request is the approval.
+func validatorShellRules() []permRule {
+	rules := []permRule{{key: "*", value: permAllow}}
+	for _, cmd := range validatorShellDeniedCommands {
+		rules = append(rules, permRule{key: cmd, value: permDeny})
+	}
+	return rules
+}
+
 func maestroShellRules() []permRule {
 	rules := []permRule{{key: "*", value: permAsk}}
 	for _, cmd := range maestroShellAllowedCommands {
@@ -227,7 +253,11 @@ func permissionsFor(spec roleSpec) []permRule {
 		// a guarantee the host skips its prompt; see
 		// maestroShellAllowedCommands. Every other command still asks.
 		shell = maestroShellRules()
-	} else if builder || researcher || scout || validator {
+	} else if validator {
+		// maestro's "run all necessary validations" is the approval;
+		// only the denies in validatorShellDeniedCommands still stop it.
+		shell = validatorShellRules()
+	} else if builder || researcher || scout {
 		// Every ask is a broad runtime gate, not a per-command
 		// sandbox: what the shell may do is the role text's
 		// discipline — the builder's is filesystem-only, each call
