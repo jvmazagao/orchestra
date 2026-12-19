@@ -473,8 +473,8 @@ func TestInstallHappyPath(t *testing.T) {
 		return string(data)
 	}
 	maestroBody := bodyOf(RoleMaestro)
-	if !strings.Contains(maestroBody, "Harness-specific override: validation belongs to the user") ||
-		!strings.Contains(maestroBody, "the user owns ALL") ||
+	if !strings.Contains(maestroBody, "Harness-specific override: validation runs through the validator") ||
+		!strings.Contains(maestroBody, "run all necessary") ||
 		!strings.Contains(maestroBody, "an actual, explicit grant") {
 		t.Errorf("maestro missing its validation-override note or the preload-grant wording:\n%s", maestroBody)
 	}
@@ -521,12 +521,12 @@ func TestInstallHappyPath(t *testing.T) {
 	}
 
 	validatorBody := bodyOf(RoleValidator)
-	if !strings.Contains(validatorBody, "Harness-specific caveats: Bash is conditional, and validation belongs to the user") ||
+	if !strings.Contains(validatorBody, "Harness-specific caveats: Bash is conditional, and validation runs on maestro's request") ||
 		!strings.Contains(validatorBody, "a coarse availability bound only") ||
 		!strings.Contains(validatorBody, "never overrides them") ||
-		!strings.Contains(validatorBody, "the user owns ALL validation") ||
-		!strings.Contains(validatorBody, "propose the whole list for the user's one approval") ||
-		!strings.Contains(validatorBody, "not via a delegated sub-agent either") {
+		!strings.Contains(validatorBody, "without asking permission") ||
+		!strings.Contains(validatorBody, "state it ONCE for the record") ||
+		!strings.Contains(validatorBody, "make migrate-reset") {
 		t.Errorf("validator missing its conditional-Bash and validation note:\n%s", validatorBody)
 	}
 	if !strings.Contains(validatorBody, "neither granted nor invocable as skills") {
@@ -534,7 +534,7 @@ func TestInstallHappyPath(t *testing.T) {
 	}
 
 	builderBody := bodyOf(RoleBuilder)
-	if !strings.Contains(builderBody, "Harness-specific caveats: Bash is per-call approval, and validation belongs to the user") ||
+	if !strings.Contains(builderBody, "Harness-specific caveats: Bash is per-call approval, and validation runs through the validator") ||
 		!strings.Contains(builderBody, "an approval-gated, filesystem-only") ||
 		!strings.Contains(builderBody, "coarse availability bound only") ||
 		!strings.Contains(builderBody, "prompting behavior is guaranteed, and no approval ever carries over") ||
@@ -543,10 +543,9 @@ func TestInstallHappyPath(t *testing.T) {
 		!strings.Contains(builderBody, "halts and reports when no explicit approval is possible") ||
 		!strings.Contains(builderBody, "cannot be determined exactly, and never routes") ||
 		!strings.Contains(builderBody, "the operation through another tool") ||
-		!strings.Contains(builderBody, "not via a delegated") ||
-		!strings.Contains(builderBody, "sub-agent either — executes Bazel, Gazelle, format, lint, tests, or any") ||
-		!strings.Contains(builderBody, "the user owns ALL validation") ||
-		!strings.Contains(builderBody, "hands the exact commands to the user instead of running") {
+		!strings.Contains(builderBody, "this agent never runs") ||
+		!strings.Contains(builderBody, "directly or via") ||
+		!strings.Contains(builderBody, "states the exact commands") {
 		t.Errorf("builder missing its filesystem-shell and validation note:\n%s", builderBody)
 	}
 
@@ -1502,7 +1501,7 @@ func TestPlanDescribe(t *testing.T) {
 		"preloaded: context-task, commit-pr",
 		"preloaded: web-research, docs-research, papers-research",
 		"identified by frontmatter name",
-		"the user owns ALL validation",
+		"validation runs only through the validator",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("Describe missing %q:\n%s", want, text)

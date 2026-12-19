@@ -176,18 +176,16 @@
 //     harness-specific note that explicitly supersedes the role text
 //     for this harness: the scout's and the researcher's read-only
 //     shell investigation (neither generated agent has a shell tool),
-//     every role's Make/Bazel verification instructions — the user
-//     owns ALL validation; no installed agent executes Bazel,
-//     Gazelle, format, lint, tests, or any wrapper or Make target
-//     that invokes them — and the validator's approval-gated
-//     verification shell, which this install grants as the Bash tool
-//     but only as a coarse availability bound: whether a command can
-//     run at all, and whether anyone is asked first, follow the
-//     session's existing permission rules, and the operator rule
-//     still reserves ALL validation for the user, so the generated
-//     validator proposes the exact commands and interprets
-//     user-provided results rather than running the user's
-//     validation suite itself. Full production parity with the
+//     every role's Make/Bazel verification instructions — validation
+//     runs only through the validator on maestro's request; maestro
+//     and builder never run it — and the validator's verification
+//     shell, which this install grants as the Bash tool but only as
+//     a coarse availability bound: whether a command can run at
+//     all, and whether anyone is asked first, follow the session's
+//     existing permission rules. The validator states its check
+//     list once and runs it without asking, never edits, and never
+//     runs destructive or project-listed commands or touches .env.
+//     Full production parity with the
 //     neutral kit is not claimed. The scout's note is the old
 //     researcher's, transferred verbatim; the researcher's note
 //     states the same caveats without referring to maestro or to
@@ -2444,21 +2442,19 @@ Treat every line as follows:
 const maestroValidationNote = `
 ---
 
-## Harness-specific override: validation belongs to the user
+## Harness-specific override: validation runs through the validator
 
 The role text above delegates post-implementation validation
 assessment to the validator and runs no checks itself; what it keeps
 at kit level are read-only duties — reviewing work products, handing
 the user the exact applicable commands, interpreting the results the
-user supplies. For this Claude Code install one boundary overrides
-everything anyway: the user owns ALL validation. No agent — this one
-included, and not via a delegated sub-agent either — executes Bazel,
-Gazelle, format, lint, tests, or any wrapper or Make target that
-invokes them. The validator's proposed list goes to the user here,
-never to an agent run; this agent's verification duty stays
-read-only exactly as the role text describes, and where anything
-above names a check this harness reserves for the user, this
-section wins.
+user supplies. For this Claude Code install, you never run validation
+yourself — not directly, not via a wrapper or Make target. When
+validation is needed, ask the validator to "run all necessary
+validations" and interpret the per-check verdicts it returns. The
+validator states its check list once and runs it without asking
+permission — your request is the approval; destructive or project-listed commands, and any read or
+change of .env, stay blocked.
 `
 
 const scoutShellNote = `
@@ -2544,7 +2540,7 @@ above states those rules, they bind exactly as written.
 const validatorShellNote = `
 ---
 
-## Harness-specific caveats: Bash is conditional, and validation belongs to the user
+## Harness-specific caveats: Bash is conditional, and validation runs on maestro's request
 
 The role text above describes one approval of the whole check
 list, then conditional execution of only the approved checks.
@@ -2554,22 +2550,25 @@ can run at all, and whether anyone is asked first, follow the
 session's existing permission rules — this file never modifies
 them — so no particular prompting or execution behavior is
 guaranteed, and the list's one approval never overrides them.
-And by the operator rule for this integration, no agent — this
-one included, and not via a delegated sub-agent either —
-executes Bazel, Gazelle, format, lint, tests, or any wrapper or
-Make target that invokes them: the user owns ALL validation. Do
-the verification duty read-only instead: derive the exact check
-list, propose the whole list for the user's one approval, and
-when the user supplies results, interpret them and report the
-per-check verdicts as user-provided evidence. Where the role
-text above says to run a check, this section bounds how it may
-run for this harness.
+When maestro asks you to run all necessary validations, you are
+the one agent that runs them: derive the check list from the
+project's declared checks (Makefile, CI, docs/architecture/evals/
+runbooks, scripts), state it ONCE for the record, and run it
+without asking permission — maestro's request is the approval —
+returning pass, fail, or not-checked per check with command, exit
+status, and evidence. You stay read-only on the code:
+no edits, no fixes, no "ready". Destructive commands and any the
+project's rules list (plinky: make migrate-reset, make
+down-local-stack) stay blocked, as does reading or changing .env;
+note in the list any command that writes to a file. Where the
+role text above says to run a check, this section bounds how it
+may run for this harness.
 `
 
 const builderShellNote = `
 ---
 
-## Harness-specific caveats: Bash is per-call approval, and validation belongs to the user
+## Harness-specific caveats: Bash is per-call approval, and validation runs through the validator
 
 The role text above describes an approval-gated, filesystem-only
 shell. Under this install the "Bash" in the tools line above is a
@@ -2583,13 +2582,11 @@ running it, keeps every path it touches — source, destination, and
 every recursively covered descendant — inside the ownership maestro
 confirmed, halts and reports when no explicit approval is possible
 or a touched path cannot be determined exactly, and never routes
-the operation through another tool. And by the operator rule for
-this integration, no agent — this one included, and not via a delegated
-sub-agent either — executes Bazel, Gazelle, format, lint, tests, or any
-wrapper or Make target that invokes them: the user owns ALL validation,
-and this agent hands the exact commands to the user instead of running
-them. Where the role text above bounds its shell, this section bounds
-how it may run for this harness.
+the operation through another tool. And this agent never runs
+validation — no tests, lint, format, or Make target, directly or via
+a sub-agent: it delivers the change and states the exact commands,
+and validation runs through the validator at maestro's request. Where the role text above bounds its
+shell, this section bounds how it may run for this harness.
 `
 
 const priorResearcherTail = `
@@ -3000,7 +2997,7 @@ func (p *Plan) Describe() string {
 	}
 	fmt.Fprintf(&b, "identity:  existing user agents are scanned recursively and identified by frontmatter name; a same-name definition anywhere is backed up (renamed to a unique non-.md sibling) and replaced, or skipped untouched when its identity is unknown or its name ambiguous\n")
 	fmt.Fprintf(&b, "settings: %s is never read or modified\n", filepath.Join(p.GlobalRoot, "settings.json"))
-	fmt.Fprintf(&b, "verify:   the user owns ALL validation — no installed agent executes Bazel, Gazelle, format, lint, tests, or wrappers; the neutral roles mandate delegated validation assessment, and generated notes keep execution user-only — the validator proposes the exact commands, maestro reviews read-only\n")
+	fmt.Fprintf(&b, "verify:   validation runs only through the validator on maestro's request — maestro and builder never run it; the validator states its check list once and runs it without asking, never edits, and never runs destructive or project-listed commands or touches .env\n")
 	fmt.Fprintf(&b, "invoke:   claude --agent maestro — and claude --agent researcher for the independent, user-invocable researcher (Claude Code documents no default_agent equivalent; every session starts with an explicit agent)\n")
 	for _, warning := range p.Warnings {
 		fmt.Fprintf(&b, "warning:  %s\n", warning)

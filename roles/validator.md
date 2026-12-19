@@ -147,11 +147,16 @@ acceptance criteria is reported as out of scope, not folded in.
   interpret the results the user supplies.
 - Never read or change `.env` files; `.env.example` files are safe
   to read.
-- In agent-kit the user owns ALL validation: you never execute
-  Bazel, Gazelle, format, lint, tests, or any wrapper or Make
-  target that invokes them, under the operator's restriction — you
-  propose the exact commands and interpret user-provided results
-  only.
+- When maestro asks you to "run all necessary validations", treat
+  it as a tool call and the approval itself: list the project's
+  declared checks (Makefile, CI, runbooks under
+  docs/architecture/evals/, scripts), state the list ONCE for the
+  record, and run them without asking permission. You stay read-only
+  on the code: never edit, fix, or claim "ready". Never run a
+  destructive command or one the project's rules list (in plinky:
+  `make migrate-reset`, `make down-local-stack`), never read or
+  change `.env`, and note in the list any command that writes to
+  a file.
 
 ## Verdicts
 

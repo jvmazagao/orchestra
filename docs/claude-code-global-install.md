@@ -232,11 +232,10 @@ readiness claim; a check that is a human judgment is reported as
 supported, uncertain, or not-tested instead, and a finding is
 attributed to the change only with evidence, otherwise
 undetermined. Maestro owns the fixes. Under this integration's
-operator rule the user owns ALL validation (the caveats below):
-no installed agent executes Bazel, Gazelle, format, lint, tests,
-or any wrapper or Make target that invokes them — in agent-kit the
-validator proposes the exact commands and interprets
-user-provided results only.
+integration rule validation runs only through the validator on
+maestro's request (the caveats below): it states its check list
+once and runs it without asking permission, and maestro and builder
+never run validation themselves.
 
 `commit-pr` (`skills/commit-pr/SKILL.md`), also preloaded for
 maestro, is kit-authored and different in kind from the brief: it is
@@ -435,10 +434,11 @@ the role text's own delegation — validation assessment goes to the
 validator, and maestro's verification duties stay read-only
 (reviewing work products, handing the user the exact applicable
 commands, interpreting the results the user supplies) — and adds, for
-this harness, the overriding boundary: the user owns ALL validation,
-the validator's proposed list goes to the user here, never to an
-agent run, and where anything above names a check this harness
-reserves for the user, that section wins. The generated scout and
+this harness, the overriding boundary: maestro never runs validation
+itself; it asks the validator to run all necessary validations, which
+the validator states once and runs without asking permission, never
+editing, never running destructive or project-listed commands, and
+never touching `.env`. The generated scout and
 researcher files each carry the same rule alongside a no-shell caveat:
 neither agent is generated with a
 shell tool, so each role text's read-only shell promise is
