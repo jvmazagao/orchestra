@@ -2,6 +2,8 @@ package opencodeinstall
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -119,8 +121,24 @@ func TestPermissionsMaestro(t *testing.T) {
 	if got := asFlat(t, ruleFor(t, rules, "edit")); got != permDeny {
 		t.Errorf("maestro edit = %q, want deny (maestro delegates, never edits)", got)
 	}
-	if got := asFlat(t, ruleFor(t, rules, "shell")); got != permAsk {
-		t.Errorf("maestro shell = %q, want ask", got)
+	shell := asNested(t, ruleFor(t, rules, "shell"))
+	if got := asFlat(t, ruleFor(t, shell, "*")); got != permAsk {
+		t.Errorf("maestro shell base = %q, want ask (the Git/PR allows are narrow carve-outs on top of it)", got)
+	}
+	wantShellKeys := append([]string{"*"}, maestroShellAllowedCommands...)
+	wantShellKeys = append(wantShellKeys, maestroShellDeniedCommands...)
+	if got := flatKeys(shell); !equalStrings(got, wantShellKeys) {
+		t.Errorf("maestro shell order = %v, want the base ask, the allows, then the denies last (%v)", got, wantShellKeys)
+	}
+	for _, cmd := range maestroShellAllowedCommands {
+		if got := asFlat(t, ruleFor(t, shell, cmd)); got != permAllow {
+			t.Errorf("maestro shell %q = %q, want allow", cmd, got)
+		}
+	}
+	for _, cmd := range maestroShellDeniedCommands {
+		if got := asFlat(t, ruleFor(t, shell, cmd)); got != permDeny {
+			t.Errorf("maestro shell %q = %q, want deny (the denies follow the allows, and the last match wins)", cmd, got)
+		}
 	}
 	if got := asFlat(t, ruleFor(t, rules, "question")); got != permAllow {
 		t.Errorf("maestro question = %q, want allow", got)
@@ -156,6 +174,68 @@ func TestPermissionsMaestro(t *testing.T) {
 	}
 	if got := asFlat(t, ruleFor(t, rules, "external_directory")); got != permDeny {
 		t.Errorf("maestro external_directory = %q, want deny", got)
+	}
+}
+
+// TestMaestroShellListsPinTheNarrowGitPRSet pins the literal command
+// lists non-circularly: exactly the eight task-scoped Git/PR commands
+// are allowed, exactly their dangerous forms are denied, every deny
+// refines an allowed command rather than gating something new, and
+// nothing else appears anywhere in the lists — wrappers, workflow
+// runners, and unlisted git subcommands stay on the broad ask base.
+func TestMaestroShellListsPinTheNarrowGitPRSet(t *testing.T) {
+	wantAllowed := []string{
+		"git status *",
+		"git diff *",
+		"git log *",
+		"git switch -c *",
+		"git add *",
+		"git commit *",
+		"git push *",
+		"gh pr create *",
+	}
+	if !equalStrings(maestroShellAllowedCommands, wantAllowed) {
+		t.Errorf("allowed commands = %v, want exactly %v", maestroShellAllowedCommands, wantAllowed)
+	}
+	wantDenied := []string{
+		"git push --force *",
+		"git push --force-with-lease *",
+		"git push -f *",
+		"git push --mirror *",
+		"git push --delete *",
+		"git push --no-verify *",
+		"git commit --amend *",
+		"git commit --no-verify *",
+	}
+	if !equalStrings(maestroShellDeniedCommands, wantDenied) {
+		t.Errorf("denied commands = %v, want exactly %v", maestroShellDeniedCommands, wantDenied)
+	}
+	allowedBare := map[string]bool{}
+	for _, cmd := range maestroShellAllowedCommands {
+		allowedBare[strings.TrimSuffix(cmd, " *")] = true
+	}
+	for _, cmd := range maestroShellDeniedCommands {
+		refines := false
+		for bare := range allowedBare {
+			if strings.HasPrefix(cmd, bare+" ") {
+				refines = true
+				break
+			}
+		}
+		if !refines {
+			t.Errorf("denied %q does not refine an allowed command; the base ask already covers it", cmd)
+		}
+	}
+	allCommands := append(append([]string{}, maestroShellAllowedCommands...), maestroShellDeniedCommands...)
+	for _, absent := range []string{
+		"git *", "gh *", "*",
+		"git checkout *", "git reset *", "git clean *", "git branch -d *", "git branch -D *",
+		"gh run *", "gh workflow *", "gh pr merge *", "gh pr edit *",
+		"make *", "go *", "git wrapper *",
+	} {
+		if contains(allCommands, absent) {
+			t.Errorf("command lists include %q; it must stay on the broad ask base", absent)
+		}
 	}
 }
 
@@ -196,15 +276,57 @@ func TestPermissionsBuilder(t *testing.T) {
 	spec := specByID(t, RoleBuilder)
 	rules := permissionsFor(spec)
 
+	// The builder's edit keeps its broad approval-gated base, adds
+	// the narrow temporary-directory allows, and re-states the .env
+	// posture AFTER those — the last matching entry wins, and V2's
+	// "*" matches "/", so an absolute path under a temporary
+	// directory still hits the "*.env" patterns.
+	tempKeys := tempDirAllowKeys()
 	edit := asNested(t, ruleFor(t, rules, "edit"))
-	if got := flatKeys(edit); !equalStrings(got, []string{"*"}) {
-		t.Errorf("builder edit rules = %v, want only a base ask", got)
+	wantEditKeys := append([]string{"*"}, tempKeys...)
+	wantEditKeys = append(wantEditKeys, "*.env", "*.env.*", "*.env.example")
+	if got := flatKeys(edit); !equalStrings(got, wantEditKeys) {
+		t.Errorf("builder edit rules = %v, want base ask, the temporary-directory allows, then the .env posture last (%v)", got, wantEditKeys)
 	}
 	if got := asFlat(t, ruleFor(t, edit, "*")); got != permAsk {
 		t.Errorf("builder edit.* = %q, want ask", got)
 	}
+	for _, key := range tempKeys {
+		if got := asFlat(t, ruleFor(t, edit, key)); got != permAllow {
+			t.Errorf("builder edit %q = %q, want allow (the user-requested temporary output)", key, got)
+		}
+	}
+	if got := asFlat(t, ruleFor(t, edit, "*.env")); got != permAsk {
+		t.Errorf("builder edit .env = %q, want ask preserved after the temporary allows", got)
+	}
+	if got := asFlat(t, ruleFor(t, edit, "*.env.*")); got != permAsk {
+		t.Errorf("builder edit .env.* = %q, want ask preserved after the temporary allows", got)
+	}
+	if got := asFlat(t, ruleFor(t, edit, "*.env.example")); got != permAllow {
+		t.Errorf("builder edit .env.example = %q, want allow preserved after the temporary allows", got)
+	}
+
+	// The narrow outside-the-project exception: a broad deny first,
+	// then allows for exactly the canonical temporary directories.
+	// Nothing else outside the working directory opens up.
+	external := asNested(t, ruleFor(t, rules, "external_directory"))
+	wantExtKeys := append([]string{"*"}, tempKeys...)
+	if got := flatKeys(external); !equalStrings(got, wantExtKeys) {
+		t.Errorf("builder external_directory rules = %v, want the base deny then the temporary-directory allows (%v)", got, wantExtKeys)
+	}
+	if got := asFlat(t, ruleFor(t, external, "*")); got != permDeny {
+		t.Errorf("builder external_directory base = %q, want deny", got)
+	}
+	for _, key := range tempKeys {
+		if got := asFlat(t, ruleFor(t, external, key)); got != permAllow {
+			t.Errorf("builder external_directory %q = %q, want allow", key, got)
+		}
+	}
+
+	// The temporary exception grants no shell: the builder's shell
+	// stays the single broad ask it always was.
 	if got := asFlat(t, ruleFor(t, rules, "shell")); got != permAsk {
-		t.Errorf("builder shell = %q, want ask (approval-gated, filesystem-only; never verification)", got)
+		t.Errorf("builder shell = %q, want ask (approval-gated, filesystem-only; never verification, and never granted for the temporary directories)", got)
 	}
 	skill := asNested(t, ruleFor(t, rules, "skill"))
 	if got := flatKeys(skill); !equalStrings(got, []string{"*", SkillReact, SkillPython, SkillGo, SkillNoAISlop}) {
@@ -220,6 +342,101 @@ func TestPermissionsBuilder(t *testing.T) {
 		if got := asFlat(t, ruleFor(t, rules, key)); got != permDeny {
 			t.Errorf("builder %s = %q, want deny", key, got)
 		}
+	}
+}
+
+// TestBuilderTempDirCandidatesNeverCarryUnexpandedVariables keeps the
+// builder's exception host-honest: the runtime expands os.TempDir
+// before this package ever sees it, so a candidate must never be the
+// literal "$TMPDIR" string, which would match no real path.
+func TestBuilderTempDirCandidatesNeverCarryUnexpandedVariables(t *testing.T) {
+	candidates := builderTempDirCandidates()
+	if len(candidates) == 0 {
+		t.Fatal("no temporary-directory candidates; the builder exception would silently vanish")
+	}
+	if !contains(candidates, os.TempDir()) {
+		t.Errorf("candidates = %v, want the runtime's os.TempDir() %q among them", candidates, os.TempDir())
+	}
+	for _, candidate := range candidates {
+		if candidate == "" {
+			t.Errorf("empty temporary-directory candidate")
+			continue
+		}
+		if strings.Contains(candidate, "$") {
+			t.Errorf("candidate %q carries an unexpanded variable reference; the runtime already expands os.TempDir", candidate)
+		}
+	}
+}
+
+// TestCanonicalTempDirsBestEffort pins the canonicalization contract
+// with inputs the test controls, so nothing here assumes a specific
+// host: empty and root candidates yield nothing (no "/" fallback), a
+// real directory canonicalizes through EvalSymlinks where that
+// succeeds and to its cleaned absolute form otherwise, duplicates
+// expressed differently collapse to one entry, unresolved candidates
+// are kept rather than dropped, and order is first-seen.
+func TestCanonicalTempDirsBestEffort(t *testing.T) {
+	if got := canonicalTempDirs(""); len(got) != 0 {
+		t.Errorf("empty candidate yielded %v, want none", got)
+	}
+	if got := canonicalTempDirs("/"); len(got) != 0 {
+		t.Errorf("the root yielded %v, want none — there is no / fallback", got)
+	}
+
+	dir := t.TempDir()
+	want := filepath.Clean(dir)
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		want = filepath.Clean(resolved)
+	}
+	if got := canonicalTempDirs(dir); len(got) != 1 || got[0] != want {
+		t.Errorf("canonicalTempDirs(%q) = %v, want exactly [%q]: EvalSymlinks where it succeeds, the cleaned absolute form otherwise", dir, got, want)
+	}
+
+	messy := filepath.Join(dir, "x", "..")
+	if got := canonicalTempDirs(dir, dir+"/.", messy); len(got) != 1 || got[0] != want {
+		t.Errorf("differently expressed duplicates did not collapse: %v, want exactly [%q]", got, want)
+	}
+
+	a := filepath.Join(dir, "a")
+	b := filepath.Join(dir, "b")
+	if got := canonicalTempDirs(a, b, a); !equalStrings(got, []string{a, b}) {
+		t.Errorf("canonicalTempDirs(%q, %q, %q) = %v, want [%q %q]: unresolved candidates are kept, duplicates collapse, order is first-seen", a, b, a, got, a, b)
+	}
+}
+
+// TestTempDirAllowKeysEndAtDirectoryBoundaries pins the emitted
+// resource patterns against the canonical directories they come
+// from — each key ends at the directory boundary with "/*", covers
+// only paths under the directory, never the root, never an
+// unexpanded variable, and never a duplicate.
+func TestTempDirAllowKeysEndAtDirectoryBoundaries(t *testing.T) {
+	dirs := canonicalTempDirs(builderTempDirCandidates()...)
+	keys := tempDirAllowKeys()
+	if len(keys) == 0 {
+		t.Fatal("no temporary-directory keys; the builder exception would silently vanish")
+	}
+	want := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		want = append(want, filepath.ToSlash(dir)+"/*")
+	}
+	if !equalStrings(keys, want) {
+		t.Errorf("tempDirAllowKeys = %v, want the boundary form %v", keys, want)
+	}
+	seen := map[string]bool{}
+	for _, key := range keys {
+		if !strings.HasSuffix(key, "/*") {
+			t.Errorf("key %q does not end at the directory boundary", key)
+		}
+		if key == "/*" {
+			t.Errorf("key %q is a root fallback; there is no / fallback", key)
+		}
+		if strings.Contains(key, "$") {
+			t.Errorf("key %q carries an unexpanded variable reference", key)
+		}
+		if seen[key] {
+			t.Errorf("duplicate key %q", key)
+		}
+		seen[key] = true
 	}
 }
 
@@ -353,23 +570,55 @@ func TestPermissionsResearcherWritesStayScoped(t *testing.T) {
 			t.Errorf("%s edit = %q, want deny (only builder and the researcher write)", id, got)
 		}
 		if got := asFlat(t, ruleFor(t, rules, "external_directory")); got != permDeny {
-			t.Errorf("%s external_directory = %q, want deny (only the researcher's draft lives outside)", id, got)
+			t.Errorf("%s external_directory = %q, want deny (only the researcher's draft and the builder's user-requested temporary output live outside)", id, got)
 		}
 	}
 }
 
 func TestGuardrailsTextStatesExternalDirectoryException(t *testing.T) {
 	if !strings.Contains(guardrailsText, `"external_directory" access is denied for every role except the
-  researcher`) {
-		t.Error("guardrails no longer state the external_directory default with the researcher exception")
+  researcher and a narrow builder exception`) {
+		t.Error("guardrails no longer state the external_directory default with the researcher and builder exceptions")
 	}
-	if !strings.Contains(guardrailsText, `the researcher's "external_directory" rule is
-  "ask"`) {
+	if !strings.Contains(guardrailsText, `the researcher's "external_directory" rule is "ask", so
+  every access outside the working directory requires explicit
+  user approval.`) {
 		t.Error("guardrails no longer state the researcher's external_directory ask")
+	}
+	if !strings.Contains(guardrailsText, `The builder alone carries static allows for the
+  machine's global temporary directories`) {
+		t.Error("guardrails no longer state the builder temporary-directory exception")
+	}
+	if !strings.Contains(guardrailsText, `no write-only sandbox`) {
+		t.Error("guardrails no longer state the builder exception is not a write-only sandbox")
 	}
 	if !strings.Contains(guardrailsText, `The runtime applies "ask" rules and every prompt they raise is
   honored, never bypassed or presumed answered.`) {
 		t.Error("guardrails no longer state the runtime ask gate every researcher draft access still passes through")
+	}
+}
+
+// TestGuardrailsDriftIsDeliberateAndLegacyFrozen pins the split
+// itself: the live guardrails carry the builder exception while the
+// frozen legacy half keeps the pre-exception wording byte-for-byte,
+// because the legacy researcher snapshot composes through the frozen
+// half and must keep matching researcher files older kits wrote.
+func TestGuardrailsDriftIsDeliberateAndLegacyFrozen(t *testing.T) {
+	if !strings.Contains(legacyGuardrailsText, `"external_directory" access is denied for every role except the
+  researcher, whose research-paper workflow keeps its interim draft
+  outside the project`) {
+		t.Error("the frozen legacy guardrails no longer hold the pre-exception external_directory wording")
+	}
+	if strings.Contains(legacyGuardrailsText, "temporary directories") || strings.Contains(legacyGuardrailsText, "write-only sandbox") || strings.Contains(legacyGuardrailsText, `Narrow "allow" entries`) {
+		t.Error("the frozen legacy guardrails drifted into the current wording")
+	}
+	if strings.Contains(guardrailsText, `"external_directory" access is denied for every role except the
+  researcher, whose research-paper workflow keeps its interim draft
+  outside the project`) {
+		t.Error("the live guardrails still carry the pre-exception wording")
+	}
+	if guardrailsText == legacyGuardrailsText {
+		t.Error("the live and legacy guardrails texts are identical; the drift is deliberate or the exception never landed")
 	}
 }
 
@@ -393,12 +642,26 @@ func TestGuardrailsTextStatesPersistedApprovalLimit(t *testing.T) {
 		t.Error("guardrails still carry the unconditional per-use ask wording")
 	}
 
-	shell := ruleFor(t, permissionsFor(specByID(t, RoleMaestro)), "shell")
-	if _, isNested := shell.value.([]permRule); isNested {
-		t.Fatalf("maestro shell rule is nested with command allows, want a flat ask")
+	shell := asNested(t, ruleFor(t, permissionsFor(specByID(t, RoleMaestro)), "shell"))
+	if got := asFlat(t, ruleFor(t, shell, "*")); got != permAsk {
+		t.Fatalf("maestro shell base = %q, want ask (a broad allow would make the persisted-approval wording above a lie)", got)
 	}
-	if got := asFlat(t, shell); got != permAsk {
-		t.Errorf("maestro shell = %q, want a flat ask with no command allows", got)
+	for _, nested := range shell {
+		effect, ok := nested.value.(string)
+		if !ok {
+			t.Fatalf("maestro shell rule %q is not flat", nested.key)
+		}
+		if effect == permAllow {
+			if nested.key == "*" || nested.key == "git *" || nested.key == "gh *" {
+				t.Errorf("maestro shell allow %q is a broad wildcard, want narrow literal command patterns", nested.key)
+			}
+			if !strings.HasPrefix(nested.key, "git ") && !strings.HasPrefix(nested.key, "gh ") {
+				t.Errorf("maestro shell allow %q is not a Git/PR command pattern", nested.key)
+			}
+			if !strings.HasSuffix(nested.key, " *") {
+				t.Errorf("maestro shell allow %q does not end in the \" *\" command wildcard", nested.key)
+			}
+		}
 	}
 }
 
@@ -484,16 +747,51 @@ func TestAgentMarkdownFrontmatterOrderAndFields(t *testing.T) {
 		if spec.id == RoleResearcher {
 			wantExt = [][3]string{{"external_directory", "*", permAsk}}
 		}
+		if spec.id == RoleBuilder {
+			// The narrow exception: broad deny first, then the
+			// canonical temporary-directory boundaries in order.
+			for _, key := range tempDirAllowKeys() {
+				wantExt = append(wantExt, [3]string{"external_directory", key, permAllow})
+			}
+		}
 		if got := entriesForAction(perms, "external_directory"); !equalTriples(got, wantExt) {
 			t.Errorf("role %s: external_directory entries = %v, want %v", spec.id, got, wantExt)
 		}
 
 		wantEdit := [][3]string{{"edit", "*", permDeny}}
-		if spec.id == RoleBuilder || spec.id == RoleResearcher {
+		switch {
+		case spec.id == RoleBuilder:
+			wantEdit = [][3]string{{"edit", "*", permAsk}}
+			for _, key := range tempDirAllowKeys() {
+				wantEdit = append(wantEdit, [3]string{"edit", key, permAllow})
+			}
+			wantEdit = append(wantEdit,
+				[3]string{"edit", "*.env", permAsk},
+				[3]string{"edit", "*.env.*", permAsk},
+				[3]string{"edit", "*.env.example", permAllow},
+			)
+		case spec.id == RoleResearcher:
 			wantEdit = [][3]string{{"edit", "*", permAsk}}
 		}
 		if got := entriesForAction(perms, "edit"); !equalTriples(got, wantEdit) {
 			t.Errorf("role %s: edit entries = %v, want %v", spec.id, got, wantEdit)
+		}
+
+		wantShell := [][3]string{{"shell", "*", permDeny}}
+		switch {
+		case spec.id == RoleMaestro:
+			wantShell = [][3]string{{"shell", "*", permAsk}}
+			for _, cmd := range maestroShellAllowedCommands {
+				wantShell = append(wantShell, [3]string{"shell", cmd, permAllow})
+			}
+			for _, cmd := range maestroShellDeniedCommands {
+				wantShell = append(wantShell, [3]string{"shell", cmd, permDeny})
+			}
+		case spec.id == RoleBuilder || spec.id == RoleResearcher || spec.id == RoleScout || spec.id == RoleValidator:
+			wantShell = [][3]string{{"shell", "*", permAsk}}
+		}
+		if got := entriesForAction(perms, "shell"); !equalTriples(got, wantShell) {
+			t.Errorf("role %s: shell entries = %v, want %v", spec.id, got, wantShell)
 		}
 
 		wantWeb := permDeny
@@ -609,8 +907,11 @@ func TestLegacyResearcherMarkdownMatchesFrozenSubagentComposition(t *testing.T) 
 	if !strings.Contains(content, "You research sources. Maestro triggers you") {
 		t.Error("legacy composition does not carry the frozen former role body")
 	}
-	if !strings.HasSuffix(content, guardrailsText) {
-		t.Error("legacy composition does not end with the exact guardrails text")
+	if !strings.HasSuffix(content, legacyGuardrailsText) {
+		t.Error("legacy composition does not end with the frozen legacy guardrails text")
+	}
+	if strings.HasSuffix(content, guardrailsText) {
+		t.Error("legacy composition picked up the live guardrails text; the frozen snapshot must not carry the builder exception")
 	}
 }
 

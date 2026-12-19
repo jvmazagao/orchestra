@@ -70,10 +70,15 @@ the run:
 
 Nothing here overrides host permissions, project instructions, or
 session settings, and no global instruction is claimed to outrank
-them. The kit's own installer surfaces compose ask-gated shells by
-default, so automatic Git/PR calls need the host configured
-manually, and only where its precedence actually allows the
-allowlist. Where a desired allowlist conflicts with a stricter
+them. Some of the kit's installers compose a narrow, static Git/PR
+allowlist into the maestro's shell — a convenience only: never
+task enforcement, never complete argument validation, and never a
+promise the host skips its prompt; a prompt the runtime raises is
+honored. No installer surface grants workflow runners — gh run, gh
+workflow, and every other unlisted command stay approval-gated —
+and the flow stays Git-only; the temporary-output exception
+another role may carry is a separate allowance this flow never
+touches. Where a desired allowance conflicts with a stricter
 effective rule, report the conflict to the user — never resolve it
 by improvising, bypassing a prompt, or claiming an override.
 

@@ -637,6 +637,66 @@ surfaced as warnings where they can be detected cheaply:
   projects — plus the `--agents` flag and managed policy are not
   detectable from here, and every real run says so in its warnings.
 
+## The builder's temporary-output exception (manual, user-only here)
+
+The neutral builder role carries a narrow, user-requested
+temporary-output exception (`roles/builder.md`): exactly the output
+file the task names may be saved under the canonical global
+temporary directories, through the file tools — never the shell —
+with no execution there, deletion only as its own separately
+approved task, no unrelated files, and no overwrite absent
+authorization. Under Claude Code this installer composes **no
+technical rule for it**: no `permissions` list is ever emitted (the
+schema is Claude Code's own), and the `Edit`/`Write` in the
+builder's tools line are coarse availability bounds that cannot pin
+a path — so the exception arrives through the role body, verbatim,
+and is purely behavioral. Whether a write outside the working
+directory can happen at all, and whether it prompts, follow the
+session's existing permission settings, which this installer never
+reads and never modifies; a builder that cannot make the write
+halts and reports, exactly as its role text says.
+
+If you want a technical carve-out, it is yours to write by hand, in
+your own settings — never an agent's edit, never this installer's.
+Claude Code's documented permission rules
+([permissions](https://code.claude.com/docs/en/permissions),
+[settings](https://code.claude.com/docs/en/settings)) support a
+narrow shape: an `Edit` rule naming the path, for example
+`Edit(//tmp/**)` in your own settings file. Three honest warnings
+before you copy anything:
+
+- **Name the path exactly as your session sees it.** On macOS the
+  conventional `/tmp` canonicalizes to `/private/tmp`, and the
+  actual per-process temporary directory (`$TMPDIR`) is usually
+  elsewhere — a rule naming the wrong spelling matches nothing. This
+  document cannot read your configuration, so nothing here is
+  tailored to it.
+- **`Edit` covers both the Edit and Write tools — there is no
+  separate `Write(path)` matcher.** A file-modification rule is an
+  edit-and-write rule; a genuinely write-only carve-out is not
+  expressible that way. `permissions.additionalDirectories` is no
+  narrower: it grants read and edit over whole additional
+  directories, broadly — not write-only, and not per-file.
+- **Do not widen past the exception.** `bypassPermissions` and
+  `acceptEdits` modes, broad `Bash` allows, and broad git command
+  allows all reach far past "one user-requested output file", so
+  none is recommended here; where your effective settings keep
+  asking, the asking is the boundary working — the builder halts and
+  reports rather than routing around it.
+
+Precedence is host-specific and nothing is promised across hosts:
+Claude Code documents `deny` outranking `ask` and `ask` outranking
+`allow` — a matching `ask` keeps asking even where an `allow`
+exists — while OpenCode V2 documents an ordered list where the last
+matching entry wins (the OpenCode installer composes the narrow
+temp-dir allows into its generated permissions; see
+[Installing into OpenCode](opencode-global-install.md)). Doing
+nothing at all is a valid choice here: without any manual rule the
+exception stays behavioral, a write outside the project simply
+follows your session's settings, and the operator-facing runbook
+([commit-pr-runbook.md](commit-pr-runbook.md), em português) records
+what may and may not be promised about prompts on both hosts.
+
 ## Conflicts: replaced, skipped, or refused
 
 Everything below is decided during planning, per item, and reported

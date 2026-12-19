@@ -237,12 +237,16 @@ commit-pr is never part of it.
   require prior explicit approval per call. No global instruction
   is claimed to override host permissions, and no skill grants
   itself anything.
-- **Note the shipped default:** the kit's installer surfaces compose
-  ask-gated shells by default, so automatic Git/PR calls need the
-  host configured manually, and only where its precedence actually
-  allows the allowlist. A conflict between a desired allowlist and a
-  stricter effective rule is reported to the user — never resolved
-  by improvising, bypassing a prompt, or claiming an override.
+- **Note what the kit's installers ship:** some of them compose a
+  narrow, static Git/PR allowlist into your shell — a convenience
+  only, never task enforcement, never complete argument validation,
+  and never a promise the host skips its prompt: every prompt the
+  runtime raises is honored, and the task's own authorization
+  requirement stands unchanged. No installer surface grants
+  workflow runners, and the flow stays Git-only. A conflict between
+  a desired allowance and a stricter effective rule is reported to
+  the user — never resolved by improvising, bypassing a prompt, or
+  claiming an override.
 - **Review before committing:** inspect the actual diff against the
   confirmed ownership and acceptance criteria; stage deliberately —
   only the files the task owns, never dist/, .env, secrets, or

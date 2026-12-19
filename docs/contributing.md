@@ -462,10 +462,13 @@ The ten:
   the commit follows review and push and pull request follow
   completion. It routes an execution flow rather than producing a
   document, and grants nothing technical — each Git/PR shell call
-  runs under the run's effective rules (the composed agents carry
-  ask-gated shells, so automatic Git/PR calls still need the host
-  configured manually, and only where its precedence allows; a
-  conflict is reported, never bypassed). Validation stays the
+  runs under the run's effective rules (under OpenCode the
+  installer composes a narrow, static Git/PR allowlist over the
+  maestro's ask-based shell — a convenience, never task enforcement
+  and never a promise the host skips a prompt; under Claude Code the
+  installer writes no permission rule, so calls follow the session's
+  existing settings; a conflict is reported, never bypassed).
+  Validation stays the
   user's everywhere: the flow never executes tests, lint, format, or
   any validation — it proposes the exact commands and interprets
   user-provided results only. The operator-facing runbook is

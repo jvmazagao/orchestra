@@ -175,11 +175,14 @@ and push and pull request follow completion.
 It is not a brief skill (context-task keeps that role alone): it
 routes an
 execution flow — review, stage, commit, push, PR — and grants
-nothing, because every generated agent here carries an ask-gated
-shell: each Git/PR call runs under the run's effective rules,
-automatic Git/PR calls need the host configured manually and only
-where its precedence actually allows the allowlist, and validation
-belongs to the user everywhere. The operator-facing runbook is
+nothing: the maestro's generated shell carries a narrow, static
+Git/PR allowlist on a broad ask base (detailed below), a
+convenience this installer composes — never task enforcement,
+never exhaustive argument validation, and never a promise the host
+skips a prompt. Each Git/PR call still runs under the run's
+effective rules, other project rules may still require approval
+per call, and validation belongs to the user everywhere. The
+operator-facing runbook is
 [commit-pr-runbook.md](commit-pr-runbook.md).
 
 Agents are written to `<global root>/agents/<id>.md`. The ten
@@ -322,7 +325,7 @@ compose no checks either way.
 `{ "action": ..., "resource": ..., "effect": "allow" | "ask" | "deny" }`
 entries, per OpenCode V2's documented schema
 ([opencode.ai/docs/agents](https://opencode.ai/docs/agents),
-[opencode.ai/docs/permissions](https://opencode.ai/docs/permissions)):
+[opencode.ai/v2/docs/permissions](https://opencode.ai/v2/docs/permissions)):
 the list is matched in order, and the **last matching entry wins**, so
 every role's list starts with a broad `{action: "*", resource: "*",
 effect: "deny"}` base entry, followed by each carve-out in order —
@@ -334,7 +337,11 @@ and `*.env.*` set back to `ask`, then `*.env.example` set back to
 denied in the end — is fixed as follows:
 
 - **maestro** (primary): `read`/`glob`/`grep` allow (`.env`/`.env.*`
-  ask, `.env.example` allow), `shell` ask, `question` allow,
+  ask, `.env.example` allow), `shell` as an ordered group of
+  entries — a broad `*` ask base, then allow entries for exactly
+  eight literal command patterns, then, last, deny entries for
+  their dangerous prefix forms (detailed below the list),
+  `question` allow,
   `todowrite` allow — the only role granted it; every other role
   carries an explicit `todowrite` deny. Upstream v2.5.0 registers the
   `todowrite` tool only when `experimental.todo` is true — a flag
@@ -346,9 +353,16 @@ denied in the end — is fixed as follows:
 - **ranger**, **designer** (subagents): same read/glob/grep grant;
   `edit` deny, `shell` deny, no skills, no subagent delegation, no
   web.
-- **builder** (subagent): same read/glob/grep grant; `edit` ask,
-  `shell` ask — an approval-gated, filesystem-only shell inside the
-  ownership maestro confirmed, never verification; skill allowlist
+- **builder** (subagent): same read/glob/grep grant; `edit` as an
+  ordered group of entries — a broad `*` ask base, then allow
+  entries for exactly the canonical global temporary directories,
+  then, last, the `.env` posture re-stated after them — and
+  `external_directory` as an ordered group of entries too, a broad
+  deny base with allow entries for those same directories (both
+  detailed below the list); `shell` ask —
+  an approval-gated, filesystem-only shell inside the
+  ownership maestro confirmed, never verification, and never
+  granted for the temporary directories; skill allowlist
   `react, python, go, no-ai-slop` (the writing skill granted for the
   writing tasks a task spec names, a permission not an automatic
   invocation), no subagent delegation, no web.
@@ -369,27 +383,97 @@ denied in the end — is fixed as follows:
   `web-research, docs-research, papers-research`, no subagent
   delegation.
 
-`external_directory` is denied for every role except the researcher,
-whose research-paper workflow keeps its interim draft at a temporary
-location outside the working directory: the researcher's
-`external_directory` is `ask`, so every outside-directory access is
-approval-gated. Neither that ask nor the researcher's `edit` ask is a
-hard per-file sandbox: an `ask` gates the action behind user
-approval, but both rules are broad (`resource: "*"`) and cannot pin
-which file or path an approved write covers — the draft, the chosen
-destination, and the never-overwrite rules stay with the role text
-(`roles/researcher.md`) and are behavioral, with the agent halting
-and reporting when it cannot ensure them. The builder's and the
-validator's `shell` asks are the same kind of broad gate — not
-per-command enforcement: neither pins the exact command nor enforces
-the role's per-call approval, so the builder's filesystem-only,
-ownership-contained, never-verification discipline and the
-validator's approved-list-only discipline stay behavioral, with the
-agent halting and reporting when it cannot
-ensure them. `todowrite` is denied
-for every role other than maestro, and every action not explicitly
-listed above falls back to the broad base deny. Scout and researcher
-are the only roles with web access in this mapping.
+`external_directory` is denied for every role except two. The
+researcher's is a flat `ask` — every outside-directory access
+approval-gated — for the research-paper workflow that keeps its
+interim draft at a temporary location outside the working
+directory. The builder's is an ordered group of entries instead: a
+broad `*` deny base, then allow entries for exactly the canonical
+global temporary directories (detailed below the list), so every
+other path outside the working directory stays denied. Neither the
+researcher's asks nor the builder's temp-dir allows are a hard
+per-file sandbox: an `ask` gates the action behind user approval,
+but the researcher's rules are broad (`resource: "*"`) and cannot
+pin which file or path an approved write covers — the draft, the
+chosen destination, and the never-overwrite rules stay with the
+role text (`roles/researcher.md`) and are behavioral, with the
+agent halting and reporting when it cannot ensure them. The
+builder's and the validator's `shell` asks are the same kind of
+broad gate — not per-command enforcement: neither pins the exact
+command nor enforces the role's per-call approval, and the
+builder's temp-dir allows grant no shell at all, so the builder's
+filesystem-only, ownership-contained, never-verification discipline
+and the validator's approved-list-only discipline stay behavioral,
+with the agent halting and reporting when it cannot ensure them.
+`todowrite` is denied for every role other than maestro, and every
+action not explicitly listed above falls back to the broad base
+deny. Scout and researcher are the only roles with web access in
+this mapping.
+
+The maestro's `shell` entries, in full — emitted as consecutive
+entries in the one ordered list: a broad `*` ask base first, then
+allow entries for exactly eight literal command patterns —
+`git status *`, `git diff *`, `git log *`, `git switch -c *`,
+`git add *`, `git commit *`, `git push *`, `gh pr create *`, the
+eligible commands of the task-scoped Git/PR flow, each ending in
+` *`, which per V2's documented matching also covers the bare
+command — then, last because the last matching entry wins, deny
+entries for the dangerous prefix forms of those same commands:
+`git push --force *`, `git push --force-with-lease *`,
+`git push -f *`, `git push --mirror *`, `git push --delete *`,
+`git push --no-verify *`, `git commit --amend *`, and
+`git commit --no-verify *`. There is no `git *` or `gh *` wildcard
+and no generic shell allow. The allows are a static convenience
+only — broader than any single task's authorization, never task
+enforcement, and never a promise the host skips a prompt: every
+prompt the runtime raises is honored, and other project rules may
+still require approval per call. The denies are prefix-shaped, not
+exhaustive argument validation — a dangerous flag reordered past
+other arguments (a trailing `--force`, say) is not caught by them —
+so the role text's Never list, the task's own authorization, and
+the operator's rules remain the real boundary, and branch
+deletion, reset, clean, and every other unlisted command stay on
+the broad ask base. An installation from an older version of this
+kit keeps its old bytes until you explicitly reinstall; a session
+already running never changes on its own.
+
+The builder's temp-dir entries, in full. Their candidate
+directories are fixed and computed at INSTALL time: the
+conventional shared `/tmp`, then the canonical temporary directory
+the host reports (`os.TempDir()`, already expanded by the Go
+runtime — never a literal `$TMPDIR` string), each made absolute and
+cleaned, then resolved through symlinks best-effort (on macOS this
+canonicalizes `/tmp` to `/private/tmp`; a candidate that cannot be
+resolved keeps its cleaned absolute form), de-duplicated in
+first-seen order, with no `/` fallback. The `edit` entries are a
+broad `*` ask base, then allow entries for exactly those
+directories as `<dir>/*` — only paths under them match; the bare
+directory does not — then, after those because the last matching
+entry wins, the `.env` posture re-stated: V2's `*` matches `/`, so
+an absolute path under a temporary directory still matches the
+`*.env` patterns, keeping `.env` approval-gated (and
+`.env.example` plain allowed) everywhere, temporary directories
+included. The `external_directory` entries are a broad `*` deny
+base, then allow entries for the same `<dir>/*` keys, so every
+other path outside the working directory stays denied. These
+allows are a permission to save the user-requested output file
+there through the file tools — not a write-only sandbox, and not
+authority over the directory: `read`/`glob`/`grep` were already
+allowed everywhere, so the allows cannot make the location
+read-free; the permission patterns cannot technically separate a
+deletion from any other edit under those directories; and the
+`shell` entries stay a flat ask with no temp-dir allow, so
+execution there is never granted, only ever approval-gated.
+Unrelated files there stay off-limits, the `<dir>/*` pattern cannot
+pin the one output file the task names, and no file there is
+overwritten absent authorization — all of that stays with the role
+text (`roles/builder.md`) and is behavioral, with the agent
+halting and reporting when it cannot ensure it. The directories
+are computed at install time only: changing the process `TMPDIR`
+afterwards does not update an already-installed agent, an
+installation from an older version of this kit keeps its old bytes
+until you explicitly reinstall, and a session already running never
+changes on its own.
 
 This ordered-list shape (`internal/opencodeinstall/permissions.go`,
 `permissionsListNode`) replaces an earlier nested-mapping shape that

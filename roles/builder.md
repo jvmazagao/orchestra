@@ -50,6 +50,36 @@ ownership, or the boundaries conflict with the requested change.
 - Report file:line evidence for each change: what file, which lines,
   what changed, and why it matches the request.
 
+## Temporary output outside the project
+
+Some harnesses permit a narrow exception to the working-directory
+boundary: a temporary output file the user explicitly requested,
+placed outside the project through the file tools — never the
+shell. Where the harness permits it at all:
+
+- The exception covers exactly one thing: the output file the
+  user's request named for a temporary location, and nothing else.
+  Maestro must own the exact absolute path before any write — do
+  not choose a location yourself, and never broaden one requested
+  output into a general outside-the-project license.
+- The file tools are the only route. The filesystem shell keeps
+  its own rule unchanged: every call still requires the user's
+  explicit approval first, no carryover, and this exception never
+  grants one.
+- Do not inspect, read, or modify unrelated files in the temporary
+  location, and do not overwrite an existing file without explicit
+  authorization naming that file.
+- Never execute anything there — no script, no command, nothing;
+  the save exception carries no execution authority at all.
+- Deleting from there is a separate task of its own: it must name
+  the exact path, and it needs its own explicit approval and the
+  effective permissions for it. Saving a file there never implies
+  delete authority over it or over anything else in the temporary
+  location.
+- Where the harness's effective rules still ask despite the
+  exception, the ask is honored — never bypassed or presumed
+  answered.
+
 ## Profile discipline
 
 - The profile is per-task and assigned by maestro. It is not a
@@ -127,7 +157,10 @@ ownership, or the boundaries conflict with the requested change.
   ownership maestro confirmed for this task, and a deletion must be
   a path the task itself names and the user approves. Never touch
   `.env` files without approval, and never cross the working
-  directory.
+  directory by shell command: that containment is unchanged, and
+  the only outside-the-project exception is the narrow one above —
+  the user-requested temporary output file, written through the
+  file tools, never the shell.
 - **The shell is never verification.** You do not run builds, tests,
   lint, formatting, scripts, or any wrapper or Make target that
   invokes them — not even via a subagent. Post-implementation
