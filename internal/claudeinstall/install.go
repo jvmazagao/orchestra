@@ -2445,16 +2445,13 @@ const maestroValidationNote = `
 ## Harness-specific override: validation runs through the validator
 
 The role text above delegates post-implementation validation
-assessment to the validator and runs no checks itself; what it keeps
-at kit level are read-only duties — reviewing work products, handing
-the user the exact applicable commands, interpreting the results the
-user supplies. For this Claude Code install, you never run validation
-yourself — not directly, not via a wrapper or Make target. When
-validation is needed, ask the validator to "run all necessary
-validations" and interpret the per-check verdicts it returns. The
-validator states its check list once and runs it without asking
-permission — your request is the approval; destructive or project-listed commands, and any read or
-change of .env, stay blocked.
+assessment to the validator and runs no checks itself. For this
+Claude Code install, you never validate on your own — not directly,
+not via a wrapper or Make target. When validation is needed, ask the
+validator to run all necessary validations, interpret the per-check
+verdicts it returns, and report them to the user. Where anything
+above says the validator's list goes to the user instead of a
+run, this section wins.
 `
 
 const scoutShellNote = `
@@ -2542,33 +2539,31 @@ const validatorShellNote = `
 
 ## Harness-specific caveats: Bash is conditional, and validation runs on maestro's request
 
-The role text above describes one approval of the whole check
-list, then conditional execution of only the approved checks.
-Under this install the "Bash" in the tools line
+The role text above describes running only the checks maestro's
+request covers. Under this install the "Bash" in the tools line
 above is a coarse availability bound only: whether a command
 can run at all, and whether anyone is asked first, follow the
 session's existing permission rules — this file never modifies
 them — so no particular prompting or execution behavior is
-guaranteed, and the list's one approval never overrides them.
-When maestro asks you to run all necessary validations, you are
-the one agent that runs them: derive the check list from the
-project's declared checks (Makefile, CI, docs/architecture/evals/
-runbooks, scripts), state it ONCE for the record, and run it
-without asking permission — maestro's request is the approval —
-returning pass, fail, or not-checked per check with command, exit
-status, and evidence. You stay read-only on the code:
-no edits, no fixes, no "ready". Destructive commands and any the
-project's rules list (plinky: make migrate-reset, make
-down-local-stack) stay blocked, as does reading or changing .env;
-note in the list any command that writes to a file. Where the
-role text above says to run a check, this section bounds how it
-may run for this harness.
+guaranteed.
+
+Within those rules, maestro's request to run all necessary
+validations is both the tool call and the approval: do not ask for
+permission again. List the checks the project itself declares
+(Makefile, CI, runbooks under docs/architecture/evals/, scripts),
+run only those, and return pass, fail, or not-checked per check with
+the exact command, exit status, and evidence. Never edit, fix, or
+claim "ready". Never run destructive commands or any the project's
+rules list (in plinky: make migrate-reset, make down-local-stack),
+never read or change .env, and note in the list any command that
+writes to a file. Where the role text above says to run a check,
+this section bounds how it may run for this harness.
 `
 
 const builderShellNote = `
 ---
 
-## Harness-specific caveats: Bash is per-call approval, and validation runs through the validator
+## Harness-specific caveats: Bash is per-call approval, and validation belongs to the user
 
 The role text above describes an approval-gated, filesystem-only
 shell. Under this install the "Bash" in the tools line above is a
@@ -2582,11 +2577,13 @@ running it, keeps every path it touches — source, destination, and
 every recursively covered descendant — inside the ownership maestro
 confirmed, halts and reports when no explicit approval is possible
 or a touched path cannot be determined exactly, and never routes
-the operation through another tool. And this agent never runs
-validation — no tests, lint, format, or Make target, directly or via
-a sub-agent: it delivers the change and states the exact commands,
-and validation runs through the validator at maestro's request. Where the role text above bounds its
-shell, this section bounds how it may run for this harness.
+the operation through another tool. And by the operator rule for
+this integration, no agent — this one included, and not via a delegated
+sub-agent either — executes Bazel, Gazelle, format, lint, tests, or any
+wrapper or Make target that invokes them: the user owns ALL validation,
+and this agent hands the exact commands to the user instead of running
+them. Where the role text above bounds its shell, this section bounds
+how it may run for this harness.
 `
 
 const priorResearcherTail = `

@@ -523,9 +523,8 @@ func TestInstallHappyPath(t *testing.T) {
 	validatorBody := bodyOf(RoleValidator)
 	if !strings.Contains(validatorBody, "Harness-specific caveats: Bash is conditional, and validation runs on maestro's request") ||
 		!strings.Contains(validatorBody, "a coarse availability bound only") ||
-		!strings.Contains(validatorBody, "never overrides them") ||
-		!strings.Contains(validatorBody, "without asking permission") ||
-		!strings.Contains(validatorBody, "state it ONCE for the record") ||
+		!strings.Contains(validatorBody, "this file never modifies") ||
+		!strings.Contains(validatorBody, "is both the tool call and the approval") ||
 		!strings.Contains(validatorBody, "make migrate-reset") {
 		t.Errorf("validator missing its conditional-Bash and validation note:\n%s", validatorBody)
 	}
@@ -534,7 +533,7 @@ func TestInstallHappyPath(t *testing.T) {
 	}
 
 	builderBody := bodyOf(RoleBuilder)
-	if !strings.Contains(builderBody, "Harness-specific caveats: Bash is per-call approval, and validation runs through the validator") ||
+	if !strings.Contains(builderBody, "Harness-specific caveats: Bash is per-call approval, and validation belongs to the user") ||
 		!strings.Contains(builderBody, "an approval-gated, filesystem-only") ||
 		!strings.Contains(builderBody, "coarse availability bound only") ||
 		!strings.Contains(builderBody, "prompting behavior is guaranteed, and no approval ever carries over") ||
@@ -543,9 +542,10 @@ func TestInstallHappyPath(t *testing.T) {
 		!strings.Contains(builderBody, "halts and reports when no explicit approval is possible") ||
 		!strings.Contains(builderBody, "cannot be determined exactly, and never routes") ||
 		!strings.Contains(builderBody, "the operation through another tool") ||
-		!strings.Contains(builderBody, "this agent never runs") ||
-		!strings.Contains(builderBody, "directly or via") ||
-		!strings.Contains(builderBody, "states the exact commands") {
+		!strings.Contains(builderBody, "not via a delegated") ||
+		!strings.Contains(builderBody, "sub-agent either — executes Bazel, Gazelle, format, lint, tests, or any") ||
+		!strings.Contains(builderBody, "the user owns ALL validation") ||
+		!strings.Contains(builderBody, "hands the exact commands to the user instead of running") {
 		t.Errorf("builder missing its filesystem-shell and validation note:\n%s", builderBody)
 	}
 
