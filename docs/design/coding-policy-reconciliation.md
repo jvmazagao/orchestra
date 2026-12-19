@@ -250,11 +250,14 @@ baseline:
      (`internal/kit/validate.go` `validateHooks`); nothing technically
      prevents an agent from invoking a different command — the contract
      is a stated behavioral convention, not a runtime permission
-     boundary. This pauses only the task's completion-verification step
-     (work already done is preserved; unrelated actions are not blocked)
-     and asks a human to choose between (a) wrapping the repo's actual
-     command in a Make target, or (b) an explicit, documented opt-out.
-     See Example 1.
+     boundary. This pauses only the task's completion-verification step —
+     in the shipped role flow, the post-implementation validation
+     assessment maestro delegates once to the validator, which reports
+     the conflict for a decision rather than bypassing the
+     mandated-entry-point convention (work already done is preserved;
+     unrelated actions are not blocked) — and asks a human to choose
+     between (a) wrapping the repo's actual command in a Make target,
+     or (b) an explicit, documented opt-out. See Example 1.
    - **Capability-widening attempt**: the repo instruction *requires* an
      action depending on a capability the running agent does not
      actually have. That action is blocked and reported pending
@@ -432,10 +435,13 @@ Premise: a repo's `AGENTS.md` states "Run `npm test` before completing
 any task," and this repo defines no Make target equivalent to `npm
 test`. `hooks.yaml`'s stated contract — "all agents and hooks only call
 Make targets" — is agent-kit's existing convention; `AGENTS.base.md`'s
-"for this kit, the Makefile targets" wording is self-scoped to agent-kit's
-own repository and is cited here only as the convention a coding-policy
-layer would carry into an adopting repo, not as a requirement that repo
-is already bound by independent of adoption. Both address the same
+verification section now carries that convention in delegated form —
+no role but the validator executes a check, post-implementation
+validation is delegated once to it, and execution follows the
+project's mandated entry points — and is cited here only as the
+convention a coding-policy layer would carry into an adopting repo,
+not as a requirement that repo is already bound by independent of
+adoption. Both address the same
 ground — what counts as this task's verification — with genuinely
 different commands. Nothing technically prevents an agent from invoking
 `npm test` directly: only the hook `run` field is schema-enforced to
@@ -471,8 +477,11 @@ A repo component has both an `AGENTS.md` and a `CLAUDE.md`.
 
 **(a) Compatible overlap.** `AGENTS.md`: "Treat any `make lint` failure as
 blocking before marking a task complete." agent-kit's guidance already
-treats Makefile target output, including `make lint`, as the source of
-truth for verification (`roles/maestro.md`). Fully consistent —
+routes post-implementation validation through the repo's mandated
+entry points — Make targets such as `make lint` in this kit: maestro
+runs no checks itself, and the validator it dispatches after its
+integration review proposes those entry points and reports their
+results (`roles/maestro.md`, `roles/validator.md`). Fully consistent —
 nothing is bypassed. Reported as a compatible-overlap confirmation, no
 warning needed.
 

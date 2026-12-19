@@ -36,35 +36,17 @@ import (
 	"strings"
 )
 
-// Schema is the one manifest schema version this package reads and
-// writes. A manifest carrying any other schema is refused rather than
-// guessed past.
 const Schema = 1
 
-// Harness names the manifest records. Exactly these two exist; a
-// manifest naming anything else is refused.
 const (
 	HarnessOpencode = "opencode"
 	HarnessClaude   = "claude"
 )
 
-// manifestDirName is the per-harness directory holding the manifest
-// and this kit's other harness-local bookkeeping.
 const manifestDirName = ".orchestra"
 
-// maxManifestBytes caps the manifest read. The real manifest is a few
-// kilobytes; anything past one megabyte is not a manifest this kit
-// wrote, and it is refused instead of read.
 const maxManifestBytes = 1 << 20
 
-// FixedAgentIDs is the closed set of fixed agent IDs the kit's
-// installers write for BOTH harnesses — the IDs a manifest record may
-// carry and the IDs an uninstall checks the legacy candidate paths
-// for. The order mirrors the kit's install order; membership, not
-// order, is what callers rely on. Both installer packages keep their
-// own role definitions (with per-harness order and grants); this set
-// exists so the shared manifest vocabulary and the uninstall planner
-// do not have to import either installer.
 var FixedAgentIDs = []string{
 	"maestro",
 	"ranger",
@@ -75,52 +57,38 @@ var FixedAgentIDs = []string{
 	"validator",
 }
 
-// AgentRecord is one installer-written agent file.
 type AgentRecord struct {
-	// ID is the fixed agent ID, e.g. "maestro".
 	ID string `json:"id"`
-	// Path is the agent file's location relative to the harness
-	// root, slash-separated regardless of platform, e.g.
-	// "agents/maestro.md".
+
 	Path string `json:"path"`
-	// SHA256 is the hex SHA-256 of the file's final bytes as the
-	// installer wrote them.
+
 	SHA256 string `json:"sha256"`
-	// Bytes is the length of the file's final bytes.
+
 	Bytes int64 `json:"bytes"`
 }
 
-// Manifest is the parsed install manifest.
 type Manifest struct {
 	Schema  int           `json:"schema"`
 	Harness string        `json:"harness"`
 	Agents  []AgentRecord `json:"agents"`
 }
 
-// Dir is the per-harness bookkeeping directory under root.
 func Dir(root string) string {
 	return filepath.Join(root, manifestDirName)
 }
 
-// Path is the manifest file's location under root.
 func Path(root string) string {
 	return filepath.Join(root, manifestDirName, "install-manifest.json")
 }
 
-// BackupsDir is the directory an uninstall creates its unique backup
-// directories under: <root>/.orchestra/backups/uninstall/.
 func BackupsDir(root string) string {
 	return filepath.Join(root, manifestDirName, "backups", "uninstall")
 }
 
-// AgentRelPath is the slash-separated manifest path for one fixed
-// agent ID: agents/<id>.md. Both harnesses write their agent files at
-// exactly this shape under their roots.
 func AgentRelPath(id string) string {
 	return "agents/" + id + ".md"
 }
 
-// Record builds the record for one agent file's final bytes.
 func Record(id string, rel string, data []byte) AgentRecord {
 	return AgentRecord{
 		ID:     id,
@@ -130,15 +98,11 @@ func Record(id string, rel string, data []byte) AgentRecord {
 	}
 }
 
-// Sum returns the hex SHA-256 of data.
 func Sum(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
-// RecordsEqual reports whether two record slices are identical in
-// order and content. Callers use it to skip a manifest rewrite whose
-// records would not change.
 func RecordsEqual(a, b []AgentRecord) bool {
 	if len(a) != len(b) {
 		return false
@@ -151,9 +115,6 @@ func RecordsEqual(a, b []AgentRecord) bool {
 	return true
 }
 
-// RemoveIDs returns a NEW manifest holding every record of m whose ID
-// is not in ids, preserving order. m itself is never mutated. An empty
-// id set returns m's records unchanged.
 func RemoveIDs(m *Manifest, ids []string) *Manifest {
 	drop := make(map[string]bool, len(ids))
 	for _, id := range ids {
@@ -169,14 +130,6 @@ func RemoveIDs(m *Manifest, ids []string) *Manifest {
 	return &Manifest{Schema: m.Schema, Harness: m.Harness, Agents: kept}
 }
 
-// Load reads and strictly validates the install manifest under root.
-// A missing manifest returns (nil, nil, nil): the caller treats
-// absence as "no manifest yet". A manifest that exists but cannot be
-// read, is not a regular file, is oversize, or fails any validation
-// returns an error, and the caller must refuse to overwrite it. The
-// raw bytes are returned alongside the parsed manifest so a writer
-// that is about to replace the file can hold the exact original for a
-// byte-identical rollback.
 func Load(root string) (*Manifest, []byte, error) {
 	p := Path(root)
 	info, err := os.Lstat(p)
@@ -203,20 +156,12 @@ func Load(root string) (*Manifest, []byte, error) {
 	return m, raw, nil
 }
 
-// wire mirrors Manifest with a pointer Agents field so a MISSING or
-// null "agents" key is distinguishable from a present empty array: an
-// uninstall that moved every recorded agent legitimately leaves "[]",
-// while a manifest without the key at all is malformed.
 type wire struct {
 	Schema  int            `json:"schema"`
 	Harness string         `json:"harness"`
 	Agents  *[]AgentRecord `json:"agents"`
 }
 
-// decodeStrict decodes raw as one manifest object with unknown fields
-// refused at every depth, no trailing content, and every record
-// validated. Error text names the rule that failed; it never quotes
-// the document.
 func decodeStrict(raw []byte) (*Manifest, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -266,11 +211,6 @@ func decodeStrict(raw []byte) (*Manifest, error) {
 	return m, nil
 }
 
-// validAgentID accepts the closed ID shape both harnesses write:
-// lowercase letters, digits, and internal dashes, starting and
-// ending with a letter or digit, never longer than 64 runes. A
-// separator, dot, slash, or whitespace in an ID is refused — an ID
-// is never a path.
 func validAgentID(id string) bool {
 	if id == "" || len(id) > 64 {
 		return false
@@ -289,12 +229,6 @@ func validAgentID(id string) bool {
 	return true
 }
 
-// ValidRelPath reports whether rel is a safe slash-separated path
-// relative to a harness root: non-empty, clean, never absolute, with
-// no empty, ".", or ".." segment and no backslash. It is the shape
-// check every recorded path and every joined path must pass; the
-// semantic check (exactly which paths a harness's records may carry)
-// belongs to the callers.
 func ValidRelPath(rel string) bool {
 	if rel == "" || rel == "." || strings.HasPrefix(rel, "/") {
 		return false
@@ -313,7 +247,6 @@ func ValidRelPath(rel string) bool {
 	return true
 }
 
-// validSHA256 accepts exactly 64 lowercase hex characters.
 func validSHA256(sum string) bool {
 	if len(sum) != 64 {
 		return false
@@ -326,10 +259,6 @@ func validSHA256(sum string) bool {
 	return true
 }
 
-// JoinRoot validates rel and joins it under root, returning the
-// platform path. An invalid rel is an error, never a guess: callers use
-// this to resolve a recorded path without ever traversing outside the
-// harness root.
 func JoinRoot(root, rel string) (string, error) {
 	if !ValidRelPath(rel) {
 		return "", fmt.Errorf("the relative path %q is not a safe path under %s", rel, root)
@@ -337,11 +266,6 @@ func JoinRoot(root, rel string) (string, error) {
 	return filepath.Join(root, filepath.FromSlash(rel)), nil
 }
 
-// Encode renders m as the exact bytes a writer stores: two-space
-// indented JSON with a trailing newline, fields and records in the
-// order they appear in the structs. Records are never reordered here;
-// callers build them in a deterministic order so two runs over the
-// same state encode byte-identically.
 func (m *Manifest) Encode() ([]byte, error) {
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {

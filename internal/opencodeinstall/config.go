@@ -13,10 +13,6 @@ import (
 	"github.com/tidwall/jsonc"
 )
 
-// CheckEnvironment refuses to run when OpenCode is pointed at a different
-// configuration source through the environment: rewriting the global config
-// file would then be misleading. Variable names are reported, never their
-// values.
 func CheckEnvironment(opencodeConfig, opencodeConfigContent string) error {
 	var set []string
 	if opencodeConfig != "" {
@@ -39,11 +35,6 @@ func pluralIs(n int) string {
 	return "are"
 }
 
-// GlobalRoot resolves the OpenCode V2 global configuration root:
-// $XDG_CONFIG_HOME/opencode when XDG_CONFIG_HOME holds an absolute path,
-// otherwise ~/.config/opencode. A relative XDG_CONFIG_HOME is refused
-// rather than silently ignored or interpreted against the working
-// directory.
 func GlobalRoot(xdgConfigHome, home string) (string, error) {
 	if xdgConfigHome != "" {
 		if !filepath.IsAbs(xdgConfigHome) {
@@ -57,13 +48,8 @@ func GlobalRoot(xdgConfigHome, home string) (string, error) {
 	return filepath.Join(home, ".config", "opencode"), nil
 }
 
-// globalConfigNames are the global config file names OpenCode V2 reads, in
-// preference order for reporting.
 var globalConfigNames = []string{"opencode.json", "opencode.jsonc"}
 
-// findGlobalConfig returns the single existing global config file path.
-// Both files existing at once is reported as dual — the caller refuses
-// rather than guessing which one OpenCode reads.
 func findGlobalConfig(root string) (path string, exists bool, dual bool) {
 	jsonPath := filepath.Join(root, "opencode.json")
 	jsoncPath := filepath.Join(root, "opencode.jsonc")
@@ -81,49 +67,33 @@ func findGlobalConfig(root string) (path string, exists bool, dual bool) {
 	return "", false, false
 }
 
-// pathExists reports whether any entry (of any type) exists at path.
 func pathExists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
 }
 
-// loadedConfig is the parsed global config file.
 type loadedConfig struct {
-	// Path is the config file path.
 	Path string
-	// IsJSONC reports whether the file keeps a .jsonc name. Such a file is
-	// rewritten as plain JSON syntax (comments and trailing commas lost,
-	// user-approved) while keeping its file name.
+
 	IsJSONC bool
-	// Raw is the original file content, used verbatim for the backup.
+
 	Raw []byte
-	// Fields holds every top-level key with its value preserved as raw
-	// JSON, so unknown keys and values survive the rewrite.
+
 	Fields map[string]json.RawMessage
-	// Mode is the file's permission bits, preserved on rewrite.
+
 	Mode os.FileMode
-	// HasDefault reports whether a default_agent key exists.
+
 	HasDefault bool
-	// DefaultAgent is the existing default_agent value when it is a string.
+
 	DefaultAgent string
-	// DefaultIsString reports whether the existing default_agent is a
-	// JSON string.
+
 	DefaultIsString bool
-	// ConfigAgents are the agent IDs defined inline in the config's
-	// "agents" object, if any.
+
 	ConfigAgents map[string]bool
-	// LegacyConfigAgents are agent IDs found under the legacy singular
-	// "agent" object, when that entry is an object. A non-object "agent"
-	// value (for example a plain model string) is legitimate legacy
-	// syntax and is ignored.
+
 	LegacyConfigAgents map[string]bool
 }
 
-// loadGlobalConfig reads and parses the global config file. A symbolic
-// link is refused; content that is not JSON (after JSONC comment and
-// trailing-comma stripping for .jsonc) is refused with a message that
-// never quotes file content. A whitespace-only file is treated as an
-// empty object.
 func loadGlobalConfig(path string) (*loadedConfig, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -191,11 +161,6 @@ func jsoncNote(isJSONC bool) string {
 	return ""
 }
 
-// encodeConfig renders the global config: every existing field preserved
-// as raw JSON plus default_agent set to defaultAgent (when non-empty).
-// Keys come out in Go's deterministic sorted order; values keep their
-// original bytes. The output is strict JSON regardless of the original
-// file's JSONC syntax.
 func encodeConfig(fields map[string]json.RawMessage, defaultAgent string) ([]byte, error) {
 	out := make(map[string]json.RawMessage, len(fields)+1)
 	for key, value := range fields {
@@ -221,18 +186,10 @@ func backupName(path, stamp string, attempt int) string {
 	return fmt.Sprintf("%s.agentsync.backup.%s.%d", path, stamp, attempt)
 }
 
-// tempName builds the temp file name used for atomic config replacement.
 func tempName(path, stamp string, attempt int) string {
 	return filepath.Join(filepath.Dir(path), fmt.Sprintf(".%s.agentsync-tmp.%s.%d", filepath.Base(path), stamp, attempt))
 }
 
-// overrideWarnings reports global configuration that may shadow or
-// override the agents and skills this installer writes: plugins (which
-// can contribute or override agents and skills at runtime) and managed or
-// config-level permission policy. None of it is ever modified by this
-// installer — an oh-my-opencode-style setup stays exactly as it is — it
-// is only surfaced so the user can review it, for example before wiping
-// an old setup in favor of this kit.
 func overrideWarnings(root string, cfg *loadedConfig) []string {
 	var warnings []string
 	if pluginsDir := filepath.Join(root, "plugins"); pathExists(pluginsDir) {
@@ -261,7 +218,6 @@ func overrideWarnings(root string, cfg *loadedConfig) []string {
 	return warnings
 }
 
-// quoteJoin renders keys as a quoted, comma-separated list.
 func quoteJoin(keys []string) string {
 	quoted := make([]string, 0, len(keys))
 	for _, key := range keys {
@@ -302,8 +258,7 @@ func projectOverrideWarnings(projectDir string) []string {
 			Agents map[string]json.RawMessage `json:"agents"`
 		}
 		if err := json.Unmarshal(bytes.TrimSpace(jsonBytes), &cfg); err != nil {
-			// Best effort only: a project config we cannot parse is not
-			// this installer's problem to report or fix.
+
 			continue
 		}
 		for _, spec := range fixedRoles {

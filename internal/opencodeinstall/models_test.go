@@ -14,11 +14,10 @@ func TestValidateModelID(t *testing.T) {
 		"openai/gpt-4o#reasoning",
 		"example/claude-haiku-4-5",
 		"provider.with.dots/model_name-1.2#v-2",
-		// The provider ends at the FIRST slash, so the model part may
-		// contain further slashes (model subpaths, per the docs).
+
 		"openrouter/mistralai/mistral-small",
 		"a/b/c",
-		"  anthropic/claude-sonnet-4-5  ", // surrounding whitespace is trimmed
+		"  anthropic/claude-sonnet-4-5  ",
 	}
 	for _, id := range valid {
 		if err := ValidateModelID(id); err != nil {
@@ -39,8 +38,8 @@ func TestValidateModelID(t *testing.T) {
 		"REPLACE_WITH_INSTALLED":     "placeholder",
 		"provider/PLACEHOLDER-model": "placeholder",
 		"anthropic/claude$sonnet":    "invalid character",
-		"a/b$/c":                     "invalid character", // bad character inside a subpath
-		"a/b#c$d":                    "invalid character", // bad character in the variant
+		"a/b$/c":                     "invalid character",
+		"a/b#c$d":                    "invalid character",
 	}
 	for id, wantReason := range invalid {
 		err := ValidateModelID(id)
@@ -53,7 +52,6 @@ func TestValidateModelID(t *testing.T) {
 		}
 	}
 
-	// Overlong IDs are rejected.
 	long := "p/" + strings.Repeat("m", modelIDMaxLen)
 	if err := ValidateModelID(long); err == nil {
 		t.Error("an overlong model ID was accepted")
@@ -82,7 +80,6 @@ func TestInstallRequiresModelChoicesBeforeWrites(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
 
-	// No choices at all: refused, nothing written.
 	_, err := Run(Options{KitRoot: kit, GlobalRoot: global, Models: nil})
 	if err == nil {
 		t.Fatal("install without model choices: want refusal")
@@ -98,7 +95,6 @@ func TestInstallRequiresModelChoicesBeforeWrites(t *testing.T) {
 		t.Errorf("refused install still wrote: %v", got)
 	}
 
-	// One invalid choice poisons the whole run.
 	models := validModels()
 	models[RoleDesigner] = "not-a-model-id"
 	_, err = Run(Options{KitRoot: kit, GlobalRoot: global, Models: models})
@@ -110,8 +106,6 @@ func TestInstallRequiresModelChoicesBeforeWrites(t *testing.T) {
 	}
 }
 
-// fakeOpencode writes an executable `opencode` script into a fresh
-// directory and points PATH at it.
 func fakeOpencode(t *testing.T, scriptBody string) string {
 	t.Helper()
 	binDir := t.TempDir()
@@ -127,8 +121,7 @@ func fakeOpencode(t *testing.T, scriptBody string) string {
 }
 
 func TestListModelsParsesDocumentedCommandOutput(t *testing.T) {
-	// Whole lines only: each accepted line is exactly one model ID;
-	// headers, junk rows, URLs, and numbered rows are never offered.
+
 	fakeOpencode(t, `#!/bin/sh
 echo "ID"
 echo "anthropic/claude-sonnet-4-5"
@@ -151,13 +144,12 @@ echo "1. openai/gpt-4o-mini"
 }
 
 func TestListModelsFailsClosed(t *testing.T) {
-	// Command fails.
+
 	fakeOpencode(t, "#!/bin/sh\nexit 3\n")
 	if _, err := ListModels(); err == nil {
 		t.Error("failing `opencode models`: want fail-closed error")
 	}
 
-	// Output parses to nothing recognizable.
 	fakeOpencode(t, "#!/bin/sh\necho 'no models here'\n")
 	_, err := ListModels()
 	if err == nil {
@@ -167,7 +159,6 @@ func TestListModelsFailsClosed(t *testing.T) {
 		t.Errorf("error is not actionable: %v", err)
 	}
 
-	// Binary missing entirely.
 	t.Setenv("PATH", t.TempDir())
 	if _, err := ListModels(); err == nil {
 		t.Error("missing opencode binary: want fail-closed error")
@@ -175,9 +166,7 @@ func TestListModelsFailsClosed(t *testing.T) {
 }
 
 func TestExtractModelIDsCautious(t *testing.T) {
-	// Whole lines only: a line that is exactly one well-formed model
-	// ID is accepted; anything carrying extra text — a URL, a numbered
-	// row, prose — is never offered.
+
 	in := "junk 1.5 text anthropic/claude-4-5 x/y#z repeated\n" +
 		"anthropic/claude-4-5\n" +
 		"x/y#z\n" +
@@ -188,12 +177,11 @@ func TestExtractModelIDsCautious(t *testing.T) {
 	if len(models) != 2 || models[0].ID != "anthropic/claude-4-5" || models[1].ID != "x/y#z" {
 		t.Fatalf("extractModelIDs = %v, want the two deduped IDs in first-seen order", models)
 	}
-	// Model subpaths (the provider ends at the first slash) parse.
+
 	if got := extractModelIDs("provider/sub/model-name"); len(got) != 1 || got[0].ID != "provider/sub/model-name" {
 		t.Errorf("extractModelIDs rejected a subpath model: %v", got)
 	}
-	// A matched whole line that fails validation (a placeholder) is
-	// dropped.
+
 	if got := extractModelIDs("p/PLACEHOLDER-m"); len(got) != 0 {
 		t.Errorf("extractModelIDs accepted a placeholder token: %v", got)
 	}

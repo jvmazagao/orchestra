@@ -1,8 +1,12 @@
 # ast-grep project configuration for agent-kit.
 #
-# This rule lane is opt-in: run it via `make ast-check`. It is not wired into
-# `make changed`, hooks, or CI. The CLI is a pinned local dev dependency;
-# install it with `npm ci` (no automatic network installs).
+# This generic rule lane is opt-in: run it via `make ast-check`. It is not
+# wired into `make changed`, hooks, or CI. The lane currently has no
+# rules: the Go comment policy moved to the parser-based checker
+# (internal/commentpolicy, run via cmd/commentcheck), so `make ast-check`
+# skips ast-grep entirely until YAML rules are added under rules/. The
+# CLI stays a pinned local dev dependency; install it with `npm ci` (no
+# automatic network installs) before running the lane with active rules.
 ruleDirs:
   - rules
 testConfigs:

@@ -16,9 +16,15 @@ deliberately neutral: it contains no harness- or tool-specific configuration.
 
 ## Verification
 
-- Run the checks named for the task — for this kit, the Makefile targets
-  (`make fmt`, `make lint`, `make test`, or `make changed`) — and report their
-  actual outcome.
+- No role but the validator executes a check, and the validator only
+  where the project's effective rules allow the run: maestro and the
+  implementation roles (ranger, designer, builder, scout) run no
+  checks themselves. Post-implementation validation is delegated once
+  to the validator, which discovers the project's own declared
+  checks and proposes the exact applicable commands; execution
+  follows the project's mandated entry points and the operator's
+  reservation — agent-run where the effective rules allow, user-only
+  where the operator reserves it.
 - Never claim verification you did not run.
 
 ## Reporting

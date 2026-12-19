@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// baseAgentSync is a minimal valid agentsync.yaml.
 const baseAgentSync = `version: 1
 
 tools:
@@ -30,18 +29,14 @@ targets:
       model: "REPLACE_WITH_INSTALLED_MODEL"
 `
 
-// baseAgents is a minimal valid AGENTS.base.md.
 const baseAgents = `# AGENTS.base.md
 
 Base instructions shared by every agent composed from this kit.
 `
 
-// baseHooks is a minimal valid hooks.yaml: an empty hook list, written as [].
 const baseHooks = `[]
 `
 
-// baseKit returns a minimal valid kit as a map of kit-relative paths to
-// file contents.
 func baseKit() map[string]string {
 	return map[string]string{
 		"agentsync.yaml":   baseAgentSync,
@@ -51,7 +46,6 @@ func baseKit() map[string]string {
 	}
 }
 
-// roleDoc renders a role markdown file from its frontmatter fields.
 func roleDoc(name, description, modelTier, capabilities, skills string) string {
 	return fmt.Sprintf(`---
 name: %s
@@ -80,8 +74,6 @@ Skill body.
 `, name, description, optional)
 }
 
-// writeKit materializes files (kit-relative paths mapped to contents) under a
-// fresh temporary directory and returns the kit root.
 func writeKit(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
@@ -97,7 +89,6 @@ func writeKit(t *testing.T, files map[string]string) string {
 	return root
 }
 
-// buildFiles layers an override map and a removal list over a base kit.
 func buildFiles(base, override map[string]string, remove []string) map[string]string {
 	files := make(map[string]string, len(base)+len(override))
 	for path, content := range base {
@@ -112,7 +103,6 @@ func buildFiles(base, override map[string]string, remove []string) map[string]st
 	return files
 }
 
-// joinErrors renders a slice of errors as a bullet list for failure messages.
 func joinErrors(errs []error) string {
 	var b strings.Builder
 	for _, err := range errs {

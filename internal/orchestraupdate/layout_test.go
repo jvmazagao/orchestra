@@ -1,10 +1,5 @@
 package orchestraupdate
 
-// Managed-layout tests: the root-down ancestor walk, one-level-at-a-time
-// directory creation, command-link recognition, reserve-then-populate
-// publication, and the atomic link swap. Every failure path asserts
-// that the old link or the pre-existing state is preserved untouched.
-
 import (
 	"os"
 	"path/filepath"
@@ -22,7 +17,7 @@ func TestCheckRealDirChain(t *testing.T) {
 		if err := checkRealDirChain(nested); err != nil {
 			t.Fatalf("checkRealDirChain: %v", err)
 		}
-		// Missing components below a real chain are allowed.
+
 		if err := checkRealDirChain(filepath.Join(nested, "not", "yet")); err != nil {
 			t.Fatalf("checkRealDirChain with missing components: %v", err)
 		}
@@ -233,8 +228,7 @@ func TestFirstExecutableOnPathAndHelpers(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(bin2, binaryName), []byte("x"), 0o644); err != nil {
 			t.Fatalf("write: %v", err)
 		}
-		// bin2's copy is not executable, so bin1 wins; an empty entry
-		// is skipped.
+
 		path := string(os.PathListSeparator) + bin1 + string(os.PathListSeparator) + bin2
 		if got := firstExecutableOnPath(path, binaryName); got != filepath.Join(bin1, binaryName) {
 			t.Fatalf("firstExecutableOnPath = %q, want %q", got, filepath.Join(bin1, binaryName))
@@ -268,8 +262,6 @@ func TestFirstExecutableOnPathAndHelpers(t *testing.T) {
 	})
 }
 
-// stagedBundle materializes a staged bundle directory (three verified
-// entries) for publication tests.
 func stagedBundle(t *testing.T, tag string) string {
 	t.Helper()
 	stage := t.TempDir()
@@ -285,9 +277,7 @@ func TestPublishBundle(t *testing.T) {
 	t.Run("happy publication", func(t *testing.T) {
 		home := realTemp(t)
 		stage := stagedBundle(t, "v0.9.1")
-		// publishBundle reserves exactly the bundle path; its API caller
-		// (Run) creates ~/opt before publishing, so this direct call
-		// must pre-create the same parent.
+
 		if err := os.MkdirAll(filepath.Join(home, "opt"), 0o755); err != nil {
 			t.Fatalf("mkdir opt: %v", err)
 		}
@@ -343,13 +333,12 @@ func TestPublishBundle(t *testing.T) {
 	t.Run("a raced-in entry inside the reserve is refused and nothing is deleted", func(t *testing.T) {
 		home := realTemp(t)
 		stage := stagedBundle(t, "v0.9.1")
-		// The API caller (Run) creates ~/opt itself; the direct
-		// publishBundle call below needs the same pre-created parent.
+
 		if err := os.MkdirAll(filepath.Join(home, "opt"), 0o755); err != nil {
 			t.Fatalf("mkdir opt: %v", err)
 		}
 		dest := filepath.Join(home, "opt", "orchestra-v0.9.1-darwin-arm64")
-		// Simulate the reserve being populated behind this run's back.
+
 		if err := os.Mkdir(dest, 0o700); err != nil {
 			t.Fatalf("mkdir dest: %v", err)
 		}
@@ -400,7 +389,7 @@ func TestCreateOrSwapLink(t *testing.T) {
 		if got, rerr := os.Readlink(linkPath); rerr != nil || got != newBin {
 			t.Fatalf("link = %q (err=%v), want %q", got, rerr, newBin)
 		}
-		// No stray scratch links left beside the command link.
+
 		entries, rderr := os.ReadDir(linkDir)
 		if rderr != nil || len(entries) != 1 {
 			t.Fatalf("link dir entries = %d (err=%v), want exactly the one link", len(entries), rderr)
@@ -413,11 +402,7 @@ func TestCreateOrSwapLink(t *testing.T) {
 		linkPath := filepath.Join(linkDir, binaryName)
 		oldBin := filepath.Join(home, "opt", "orchestra-v0.8.0-darwin-arm64", binaryName)
 		newBin := filepath.Join(home, "opt", "orchestra-v0.9.1-darwin-arm64", binaryName)
-		// An external actor swapped the link mid-run: it removed the
-		// old link (installFakeBundle put it in place) and put a
-		// foreign one there instead. This run's preflight view, old,
-		// still describes the pre-drift target; nothing about the fake
-		// is mutated by the updater under test.
+
 		foreign := filepath.Join(home, "foreign", binaryName)
 		if err := os.Remove(linkPath); err != nil {
 			t.Fatalf("remove the old link: %v", err)
@@ -484,8 +469,7 @@ func TestCreateOrSwapLink(t *testing.T) {
 		linkPath := filepath.Join(linkDir, binaryName)
 		oldBin := filepath.Join(home, "opt", "orchestra-v0.8.0-darwin-arm64", binaryName)
 		newBin := filepath.Join(home, "opt", "orchestra-v0.9.1-darwin-arm64", binaryName)
-		// Simulate the swap failing by making the link directory
-		// read-only after the chain exists.
+
 		if err := os.Chmod(linkDir, 0o500); err != nil {
 			t.Fatalf("chmod link dir: %v", err)
 		}

@@ -53,9 +53,11 @@ exactly.
 The role's body describes what the maestro tier is *for*: planning
 work, breaking a request into tasks sized for a single fast- or
 strong-tier agent, delegating implementation rather than performing it,
-running verification through the kit's Makefile targets and treating
-their output as "the source of truth," and reviewing delegated results
-before reporting completion. Its task flow and delegation guide assign
+running no checks itself — after implementation has returned and its
+own integration review, delegating the post-implementation validation
+assessment once to the validator, whose per-check verdicts it treats
+as the source of truth for the fixes it owns — and reviewing delegated
+results before reporting completion. Its task flow and delegation guide assign
 three concrete `fast`-tier roles to concrete jobs — `ranger` (read-only
 discovery, no `edit`), `designer` (UI/UX planning and review, no `edit`),
 and `builder` (implementation, `read`/`search`/`edit`) — and reconcile,
@@ -63,11 +65,13 @@ before any implementation, the exact file ownership, per-task stack
 profile, and skills actually granted to the run (not merely discoverable
 or confirmed "available" by the host — availability is not a grant) that
 `builder` then works within, role-only with zero stack skills under an
-unknown profile even if a stack skill has been granted. No shipped
-role currently declares `model_tier: strong`; the tier exists in the
-closed vocabulary and `agentsync.yaml`'s tool mapping grants it `shell` and
-`web` alongside `maestro`, but routing a task to it is a judgment call the
-maestro role body would make case by case, not something `agentsync
+unknown profile even if a stack skill has been granted. Shipped roles
+do declare `model_tier: strong` now — `scout` and `validator` (both
+maestro children) and the independent, user-invocable `researcher` —
+and `agentsync.yaml`'s tool mapping grants the tier `shell` and
+`web` alongside `maestro`; routing a task to it is still a judgment
+call the maestro role body makes case by case, not something
+`agentsync
 validate` enforces or could enforce (role bodies are free-form and
 unchecked beyond frontmatter).
 

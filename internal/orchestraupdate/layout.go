@@ -9,13 +9,6 @@ import (
 	"strings"
 )
 
-// checkRealDirChain walks the prefix components of an absolute path from
-// the filesystem root down and refuses any EXISTING component that is a
-// symbolic link or not a directory — the same read-only ancestor walk
-// the legacy installer performs, so a symlinked HOME, ~/opt, ~/.local,
-// or ~/.local/bin can never redirect this run's writes. Missing
-// components are fine: they are created later, one level at a time,
-// after this walk has passed.
 func checkRealDirChain(abs string) error {
 	if !filepath.IsAbs(abs) {
 		return fmt.Errorf("internal: the path %s is not absolute", abs)
@@ -43,13 +36,6 @@ func checkRealDirChain(abs string) error {
 	return nil
 }
 
-// ensureDirComponents creates the missing components of abs below the
-// already-verified directory from, one level at a time with exclusive
-// mkdir semantics: an existing component must be a real directory, and
-// a component raced in between the check and the mkdir is re-inspected
-// and refused unless it is a real directory. The mode is fixed (0755
-// here); no umask surprise can make a staged path world-writable
-// because the staging root itself is 0700.
 func ensureDirComponents(from, abs string, mode os.FileMode) error {
 	rel, err := filepath.Rel(from, abs)
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -85,27 +71,15 @@ func ensureDirComponents(from, abs string, mode os.FileMode) error {
 	return nil
 }
 
-// existingLink describes the command link state this run found: a
-// recognized orchestra-managed symlink to a canonical prior bundle of
-// the same platform, with a read-only assessment of that bundle's
-// basic layout.
 type existingLink struct {
 	Tag         string
 	BundleDir   string
 	BinaryPath  string
 	LayoutValid bool
-	// LayoutReason explains an invalid layout; it is only set when
-	// LayoutValid is false.
+
 	LayoutReason string
 }
 
-// recognizeManagedTarget decides whether a symlink target is a
-// canonical managed bundle binary path for the current platform: an
-// absolute, clean path directly inside ~/opt, named
-// orchestra-<tag>-<goos>-<goarch>/orchestra with a valid release tag
-// for the SAME os/arch. Anything else — a relative path, a path under
-// a different root, a nested directory, another platform, or a foreign
-// name — is not recognized and is never touched.
 func recognizeManagedTarget(target, optDir, goos, goarch string) (bundleDir, tag string, ok bool) {
 	if !filepath.IsAbs(target) || filepath.Clean(target) != target {
 		return "", "", false
@@ -136,11 +110,6 @@ func recognizeManagedTarget(target, optDir, goos, goarch string) (bundleDir, tag
 	return dir, tag, true
 }
 
-// checkBundleLayout performs the read-only basic layout check of a
-// managed bundle directory: a real directory holding a regular
-// non-empty orchestra binary, a real kit/ directory, and a regular
-// kit/agentsync.yaml marker. It is the same shape the packaged-kit
-// resolver requires, applied to the managed layout.
 func checkBundleLayout(bundleDir string) (bool, string) {
 	info, err := os.Lstat(bundleDir)
 	if err != nil {
@@ -174,11 +143,6 @@ func checkBundleLayout(bundleDir string) (bool, string) {
 	return true, ""
 }
 
-// inspectExistingLink reads the command link state read-only: no link
-// means bootstrap, a recognized managed link means update, and
-// anything else — a regular file, a directory, or an unrecognized
-// symlink — is refused untouched, naming the exact path and the manual
-// action.
 func inspectExistingLink(linkPath, optDir, goos, goarch string) (*existingLink, error) {
 	info, err := os.Lstat(linkPath)
 	if err != nil {
@@ -208,11 +172,6 @@ func inspectExistingLink(linkPath, optDir, goos, goarch string) (*existingLink, 
 	}, nil
 }
 
-// firstExecutableOnPath finds the first directory on the given PATH
-// holding an executable regular entry named name, following symlinks
-// exactly like a shell's PATH lookup does; it returns "" when none
-// exists. The returned path is the candidate inside the PATH directory,
-// never the symlink's resolved target.
 func firstExecutableOnPath(pathEnv, name string) string {
 	for _, dir := range filepath.SplitList(pathEnv) {
 		if dir == "" {
@@ -228,16 +187,6 @@ func firstExecutableOnPath(pathEnv, name string) string {
 	return ""
 }
 
-// linkHitAllowed reports whether a PATH hit is one of this run's own
-// managed command paths (the link itself, the recognized prior
-// bundle's binary, or their symlink-resolved forms) rather than a
-// foreign command this run would silently shadow. A hit that is a
-// foreign symlink ALIASING the managed link or the prior binary is
-// intentionally allowed, not refused: it already resolves to managed
-// state, so it is a user convenience, not a shadow — an alias through
-// the managed link follows the swap to the new bundle, while a direct
-// alias of the prior binary keeps serving that same managed bundle.
-// Every other hit is foreign and refused.
 func linkHitAllowed(hit, linkPath string, old *existingLink) bool {
 	allowed := map[string]bool{linkPath: true}
 	if old != nil {
@@ -257,7 +206,6 @@ func linkHitAllowed(hit, linkPath string, old *existingLink) bool {
 	return false
 }
 
-// pathHasDir reports whether dir appears as an entry on the given PATH.
 func pathHasDir(pathEnv, dir string) bool {
 	for _, entry := range filepath.SplitList(pathEnv) {
 		if entry == "" {
@@ -270,8 +218,6 @@ func pathHasDir(pathEnv, dir string) bool {
 	return false
 }
 
-// randomToken returns 8 bytes of crypto-random hex for this run's
-// private scratch names.
 func randomToken() (string, error) {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -303,9 +249,7 @@ func publishBundle(stagedTop, destDir string) error {
 	var moved []string
 	fail := func(err error) error {
 		if len(moved) == 0 {
-			// The reserve is still this run's own empty artifact; rmdir
-			// refuses a directory that contains anything, so raced-in
-			// data cannot be taken with it.
+
 			if rerr := os.Remove(destDir); rerr != nil {
 				return fmt.Errorf("%v; the reserved directory %s could not be removed (it is not empty or permissions refused) — it was left in place; inspect it by hand and rerun", err, destDir)
 			}
@@ -329,7 +273,7 @@ func publishBundle(stagedTop, destDir string) error {
 		}
 		moved = append(moved, name)
 	}
-	// Re-verify the published layout before claiming success.
+
 	if info, err := os.Lstat(filepath.Join(destDir, binaryName)); err != nil || !info.Mode().IsRegular() {
 		return fail(fmt.Errorf("publication check failed: %s is not a regular file", filepath.Join(destDir, binaryName)))
 	}
@@ -345,26 +289,6 @@ func publishBundle(stagedTop, destDir string) error {
 	return nil
 }
 
-// createOrSwapLink puts the new bundle's binary behind the command link:
-//
-//   - no link existed (bootstrap): the ~/.local chain is created one
-//     level at a time and the link is created with plain Symlink, which
-//     refuses any raced-in occupant;
-//   - a recognized prior managed link: the swap is an atomic rename of a
-//     freshly verified temporary symlink over the old link — the RENAME
-//     itself is atomic, so the command never breaks: it either keeps
-//     working through the old bundle or points at the new one. This is
-//     documented best-effort, NOT compare-and-swap: the old target is
-//     re-read immediately before the rename and the link is re-verified
-//     after it, but the window between recheck and rename cannot be
-//     closed with Go's standard library (no renameat2, no conditional
-//     link replacement), so a same-UID writer racing in that instant
-//     can have its concurrent change overwritten — accepted by operator
-//     decision, never claimed safe. Any drift observed BEFORE the
-//     rename is refused with the old link preserved; a postcheck
-//     failure after the rename is reported for hand inspection;
-//   - anything else — a file, a directory, a foreign or raced-in
-//     symlink — is refused, never clobbered.
 func createOrSwapLink(home, linkDir, linkPath, newBin string, old *existingLink) (created, swapped bool, err error) {
 	if err := ensureDirComponents(home, linkDir, 0o755); err != nil {
 		return false, false, err
@@ -401,8 +325,7 @@ func createOrSwapLink(home, linkDir, linkPath, newBin string, old *existingLink)
 	if cur != old.BinaryPath {
 		return false, false, &RefusedError{Reasons: []string{fmt.Sprintf("refusing: the command link %s changed during this run (now -> %s, preflight saw -> %s) — it was not touched; the new bundle IS published at %s; inspect it and rerun", linkPath, cur, old.BinaryPath, newBin)}}
 	}
-	// Atomic swap: temporary link, verified, then renamed over the old
-	// one. The old link keeps working until the rename lands.
+
 	token, terr := randomToken()
 	if terr != nil {
 		return false, false, fmt.Errorf("generating a scratch name for the link swap: %v (the old link was preserved; the new bundle IS published at %s)", terr, newBin)

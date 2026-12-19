@@ -18,14 +18,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// CanonicalTools is the closed set of tool names that roles may reference in
-// their capabilities and that agentsync.yaml may map.
 var CanonicalTools = []string{"read", "search", "shell", "edit", "web"}
 
-// Tiers is the closed set of tier names.
 var Tiers = []string{"maestro", "fast", "strong"}
 
-// HookEvents is the closed set of hook events.
 var HookEvents = []string{"after_edit", "before_shell", "before_finish", "session_start"}
 
 // MakeCommands is the closed set of commands a hook run field may hold
@@ -34,11 +30,8 @@ var HookEvents = []string{"after_edit", "before_shell", "before_finish", "sessio
 // script inside the kit that itself calls these targets.
 var MakeCommands = []string{"make fmt", "make lint", "make test", "make changed"}
 
-// kebabPattern matches lowercase kebab-case identifiers: digits and lowercase
-// letters separated by single hyphens, with no leading or trailing hyphen.
 var kebabPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
-// isKebab reports whether s is a lowercase kebab-case identifier.
 func isKebab(s string) bool { return kebabPattern.MatchString(s) }
 
 func stringSet(values []string) map[string]bool {
@@ -56,27 +49,21 @@ var (
 	makeCommandSet   = stringSet(MakeCommands)
 )
 
-// AgentSync is the parsed agentsync.yaml file.
 type AgentSync struct {
 	Version *int                             `yaml:"version"`
 	Tools   map[string]ToolRule              `yaml:"tools"`
 	Targets map[string]map[string]TargetTier `yaml:"targets"`
 }
 
-// ToolRule explicitly lists the tiers allowed to use one canonical tool.
 type ToolRule struct {
 	Tiers []string `yaml:"tiers"`
 }
 
-// TargetTier is one tier entry of one target in agentsync.yaml. Model is an
-// opaque string; agent-kit never checks it against any real harness.
 type TargetTier struct {
 	Enabled *bool  `yaml:"enabled"`
 	Model   string `yaml:"model"`
 }
 
-// RoleFrontmatter is the frontmatter schema of roles/*.md. All fields except
-// Skills are required.
 type RoleFrontmatter struct {
 	Name         string   `yaml:"name"`
 	Description  string   `yaml:"description"`
@@ -97,34 +84,26 @@ type SkillFrontmatter struct {
 	Metadata      map[string]any `yaml:"metadata"`
 }
 
-// Hook is one entry of the hooks.yaml list.
 type Hook struct {
 	On       string `yaml:"on"`
 	Run      string `yaml:"run"`
 	Blocking *bool  `yaml:"blocking"`
 }
 
-// RoleFile is one roles/*.md file with its parsed frontmatter.
 type RoleFile struct {
-	// Path is the file path relative to the kit root, e.g. roles/maestro.md.
 	Path string
-	// Stem is the file name without the .md extension.
+
 	Stem        string
 	Frontmatter RoleFrontmatter
 }
 
-// SkillFile is one skills/*/SKILL.md file with its parsed frontmatter.
 type SkillFile struct {
-	// Path is the file path relative to the kit root, e.g. skills/lint/SKILL.md.
 	Path string
-	// Dir is the skill directory name, e.g. lint.
+
 	Dir         string
 	Frontmatter SkillFrontmatter
 }
 
-// safeJoin joins rel onto root and refuses paths that could escape the kit:
-// empty paths, absolute paths, and any ".." segment are rejected. This is the
-// traversal guard for every path that comes from kit configuration.
 func safeJoin(root, rel string) (string, error) {
 	clean := strings.TrimSpace(filepath.ToSlash(rel))
 	if clean == "" {
@@ -141,9 +120,6 @@ func safeJoin(root, rel string) (string, error) {
 	return filepath.Join(root, filepath.FromSlash(clean)), nil
 }
 
-// splitFrontmatter splits a markdown file into its YAML frontmatter block and
-// body. The file must start with a "---" line and close the block with another
-// "---" line on its own.
 func splitFrontmatter(content string) (front string, body string, err error) {
 	normalized := strings.ReplaceAll(content, "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
@@ -163,8 +139,6 @@ func splitFrontmatter(content string) (front string, body string, err error) {
 	return "", "", errors.New("unterminated frontmatter: missing closing --- line")
 }
 
-// decodeStrict decodes YAML into out, rejecting unknown fields so the kit
-// schemas stay closed.
 func decodeStrict(data []byte, out any) error {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return errors.New("empty YAML document")
@@ -180,8 +154,6 @@ func decodeStrict(data []byte, out any) error {
 	return nil
 }
 
-// loadFrontmatter reads path, splits its frontmatter, and strictly decodes it
-// into a *T.
 func loadFrontmatter[T any](path string) (*T, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -198,7 +170,6 @@ func loadFrontmatter[T any](path string) (*T, error) {
 	return &out, nil
 }
 
-// loadAgentSync reads and strictly parses agentsync.yaml.
 func loadAgentSync(root string) (*AgentSync, error) {
 	data, err := os.ReadFile(filepath.Join(root, "agentsync.yaml"))
 	if err != nil {
@@ -214,7 +185,6 @@ func loadAgentSync(root string) (*AgentSync, error) {
 	return &cfg, nil
 }
 
-// loadRoles reads every roles/*.md file.
 func loadRoles(root string) ([]*RoleFile, []error) {
 	dir := filepath.Join(root, "roles")
 	entries, err := os.ReadDir(dir)
@@ -244,8 +214,6 @@ func loadRoles(root string) ([]*RoleFile, []error) {
 	return roles, errs
 }
 
-// loadSkills reads every skills/*/SKILL.md file. Skills are optional: a kit
-// without a skills directory simply has no skills.
 func loadSkills(root string) ([]*SkillFile, []error) {
 	matches, err := filepath.Glob(filepath.Join(root, "skills", "*", "SKILL.md"))
 	if err != nil {
@@ -269,9 +237,6 @@ func loadSkills(root string) ([]*SkillFile, []error) {
 	return skills, errs
 }
 
-// loadHooks reads and strictly parses hooks.yaml, which is a bare YAML list
-// of hooks (fields: on, run, blocking). The file is optional; a missing file
-// reports found=false. An empty hook list must be written as [].
 func loadHooks(root string) (hooks []Hook, found bool, err error) {
 	data, err := os.ReadFile(filepath.Join(root, "hooks.yaml"))
 	if err != nil {

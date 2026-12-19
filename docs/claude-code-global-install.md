@@ -24,27 +24,23 @@ yourself.
   configuration; a project directory is only checked read-only, to
   warn about precedence (see below).
 - **A fixed mapping, not a generator.** The installer composes exactly
-  seven kit roles into seven Claude Code agents, and copies exactly
-  eighteen kit skills — the ten (the nine original plus `commit-pr`)
-  plus the eight product-management skills. It does not expose a flag to install a subset, rename an
-  agent, or add extra skills. The eight product-management skills
-  (`competitive-brief`, `metrics-review`, `product-brainstorming`,
-  `roadmap-update`, `sprint-planning`, `stakeholder-update`,
-  `synthesize-research`, `write-spec` — adapted from the upstream
-  anthropics/knowledge-work-plugins "product-management" plugin,
-  v1.2.0, Apache-2.0, pinned at commit
-  f25a35d97b8f776bae5361a19172c4d23b7694d6) are preloaded for the
-  maestro alone, actual grants through the documented `skills`
-  field: per-task working tools for the product-management tasks a
-  user's request may name, whose outputs stay drafts. `commit-pr`,
+  seven kit roles into seven Claude Code agents, and copies the
+  selected starter skills from the fixed ten-skill catalog
+  (`context-task`, `commit-pr`, `react`, `python`, `go`,
+  `web-research`, `docs-research`, `papers-research`, `project-docs`,
+  `no-ai-slop`) — it does not expose a flag to rename an agent or add
+  extra skills; the one selection surface is the documented `--skills`
+  flag and the guided menu
+  ([cli/features/install.md](cli/features/install.md)). `commit-pr`,
   the kit-authored task-scoped Git and pull-request workflow skill,
-  is preloaded for the maestro alone the same way: the per-task
+  is preloaded for the maestro alone, an actual grant through the
+  documented `skills` field: the per-task
   flow applied only on the user's explicit request, its steps
   spanning the task — the branch may be created from an agreed
   base before implementation begins, while the commit follows
   review and push and pull request follow completion —
-  never speculatively, never part of the brief, and unlike the
-  drafts-only eight it routes an execution flow while granting
+  never speculatively, never part of the brief, and it routes an
+  execution flow while granting
   nothing (each Git/PR call runs under the session's effective
   permission rules; validation stays the user's). The kit's
   user-supplied `project-docs` (see
@@ -59,14 +55,14 @@ yourself.
   installed skill — and the builder's generated boundaries bound its
   use behaviorally, the writing skill only for the writing tasks the
   reconciled task spec names. (The OpenCode installer copies the
-  same eighteen skills the same way — there the product-management
-  skills and `commit-pr` are granted in maestro's skill allowlist,
+  same ten skills the same way — there `commit-pr` is granted in
+  maestro's skill allowlist,
   and `no-ai-slop` is granted
   in the builder's skill allowlist; see
   [Installing into OpenCode](opencode-global-install.md).)
 - **Best effort against existing state, hard on the kit.** The fixed
   mapping is a prerequisite, not a best-effort surface: an invalid kit,
-  or a kit that cannot compose the seven roles and eighteen starter skills
+  or a kit that cannot compose the seven roles and ten starter skills
   (a missing role, a missing starter skill, a symlinked skill source,
   a role granting a skill outside its mapped set), refuses the whole
   run before anything is written. Against EXISTING user-level state the
@@ -74,7 +70,7 @@ yourself.
   effort, do not fail"): a safe, cleanly identified collision is
   backed up and replaced; an unsafe or ambiguous one is skipped and
   left untouched with its reason reported per item. A run that wrote
-  and verified all seven agents and all eighteen skills reports
+  and verified all seven agents and all ten skills reports
   "install complete"; anything else reports **PARTIAL / INCOMPLETE**
   with the installed and skipped lists — and still exits 0, per that
   same user choice. Failures DURING the writes are not best-effort:
@@ -145,13 +141,13 @@ yourself.
   skip and leave untouched), scanning agent identities read-only,
   and emitting warnings.
 
-## The seven agents and eighteen skills
+## The seven agents and ten skills
 
 The role → agent mapping is fixed in `internal/claudeinstall/install.go`:
 
 | Role (kit source) | Claude Code agent | Frontmatter `tools` | Preloaded `skills` |
 | --- | --- | --- | --- |
-| `roles/maestro.md` | `maestro` | *(omitted — all tools available)* | `context-task`, `competitive-brief`, `metrics-review`, `product-brainstorming`, `roadmap-update`, `sprint-planning`, `stakeholder-update`, `synthesize-research`, `write-spec`, `commit-pr` |
+| `roles/maestro.md` | `maestro` | *(omitted — all tools available)* | `context-task`, `commit-pr` |
 | `roles/ranger.md` | `ranger` | `Read, Grep, Glob` | none |
 | `roles/designer.md` | `designer` | `Read, Grep, Glob` | none |
 | `roles/builder.md` | `builder` | `Read, Grep, Glob, Edit, Write, Bash, Skill` | none |
@@ -164,10 +160,7 @@ is an explicit allowlist and omitting it leaves every tool available —
 so maestro, generated without a `tools` line, keeps Claude Code's
 default toolset, while the six non-maestro agents are bounded to
 exactly the tools listed. maestro's `skills` line preloads exactly
-`context-task`, the eight product-management skills
-(`competitive-brief`, `metrics-review`, `product-brainstorming`,
-`roadmap-update`, `sprint-planning`, `stakeholder-update`,
-`synthesize-research`, `write-spec`), and `commit-pr` through the
+`context-task` and `commit-pr` through the
 documented per-agent
 skills field — explicit, actual grants for maestro (`commit-pr` is
 the per-task Git/PR workflow, applied only on the user's explicit
@@ -175,8 +168,8 @@ request and spanning the task — the branch may be created from an
 agreed base before implementation begins, while the commit follows
 review and push and pull request follow completion — never part of
 the brief that
-context-task alone assembles, and unlike the drafts-only eight it
-grants nothing and never runs validation). The researcher — the kit's
+context-task alone assembles, and it grants nothing and never runs
+validation). The researcher — the kit's
 independent interactive research principal, invoked directly by the
 user (`claude --agent researcher`) and never a maestro child —
 preloads exactly its three research skills (`web-research`,
@@ -184,7 +177,8 @@ preloads exactly its three research skills (`web-research`,
 scout — maestro's read-only research child — keeps the plain
 read+web allowlist (`Read, Grep, Glob, WebFetch, WebSearch`); the
 validator — maestro's one-shot post-implementation verification
-child, dispatched only after implementation has returned — is
+child, dispatched only after implementation has returned and
+maestro's integration review — is
 bounded to read+Bash (`Read, Grep, Glob, Bash`) with no skills,
 while
 the researcher is bounded to read+web+write (`Read, Grep, Glob,
@@ -203,14 +197,28 @@ other agent preloads anything, and the stack skills
 (`react`, `python`, `go`) are preloaded for no one.
 
 `validator`'s full v1 contract lives in `roles/validator.md`;
-summarized here, not copied. Maestro hands it the task acceptance
-spec plus the implementation's reported evidence, once, after
-implementation has returned. It derives the exact check list from
-those criteria plus the project's declared checks — read-only
-leads, never executable authority: it never executes a Markdown
-body, a script, or any artifact to discover a check, and where the
-project declares no checks it does a bounded read-only discovery
-and says so in the proposal. The user approves the entire exact
+summarized here, not copied. Maestro hands it the original scope
+and acceptance criteria, the changed files, the implementation's
+reported evidence, and the known restrictions and policies — once,
+after implementation has returned and maestro's integration review.
+It derives the exact check list from those criteria plus a bounded
+read-only discovery of what the repo itself declares — agent
+instructions, Makefile targets and task runners, scripts, CI
+configuration, rules, and the exceptions those rules state —
+read-only leads, never executable authority: it never executes a
+Markdown body, a script, or any artifact to discover a check, and
+it assumes no `make changed`-style umbrella, `make lint`, or `make
+test` exists or covers everything — where present, an umbrella is
+checked against the criteria, and the opt-in checks the criteria
+or policies reach beyond the default umbrella are included. It
+separates coverage from availability (configured, partial, not
+located, or blocked), preserves the repo's mandated entry points
+wherever they are effective — an absent or conflicting wrapper is
+reported for the user's decision, never bypassed — and where no
+checks are provisioned it invents none: the uncovered criteria
+stay unverified, and provisioning missing validation is a
+separately scoped, approved builder task, never a validator edit.
+The user approves the entire exact
 list once, and that approval is not shell authorization — whether
 a command runs at all, and whether anyone is asked first, follow
 the session's existing permission rules. It runs only the approved
@@ -220,44 +228,24 @@ adds no declaration schema or runner, makes no edits, and returns
 to maestro one verdict per check — pass, fail, or not-checked,
 with the exact command, exit status, and cited evidence, plus
 functional traceability to the acceptance criteria — never a
-readiness claim; maestro owns the fixes. Under this integration's
+readiness claim; a check that is a human judgment is reported as
+supported, uncertain, or not-tested instead, and a finding is
+attributed to the change only with evidence, otherwise
+undetermined. Maestro owns the fixes. Under this integration's
 operator rule the user owns ALL validation (the caveats below):
 no installed agent executes Bazel, Gazelle, format, lint, tests,
 or any wrapper or Make target that invokes them — in agent-kit the
 validator proposes the exact commands and interprets
 user-provided results only.
 
-The eight product-management skills preloaded for maestro
-(`competitive-brief`, `metrics-review`, `product-brainstorming`,
-`roadmap-update`, `sprint-planning`, `stakeholder-update`,
-`synthesize-research`, `write-spec`) are adapted from the upstream
-anthropics/knowledge-work-plugins "product-management" plugin,
-v1.2.0, Apache-2.0, pinned at commit
-f25a35d97b8f776bae5361a19172c4d23b7694d6: each directory carries an
-Apache-2.0 notice in its own LICENSE, the upstream slash-command
-usage block is replaced with plain by-name invocation, and the
-upstream connectors link is replaced with an in-file, tool-agnostic
-note. They are maestro's per-task working tools — applied only
-when the user's request and the reconciled task call for one, never
-speculatively, and never part of the brief itself: context-task
-remains the single initial brief skill. Their outputs are drafts
-for the user's review, never commitments made on the user's
-behalf, and they never mutate or message external systems, even
-when a tool for an external service is connected in the running
-host; they bundle no MCP server and no command, and an external
-connector is never connected automatically — where no tool fills a
-`~~category` placeholder, the user supplies that context (see
-[skills/README.md](../skills/README.md)).
-
 `commit-pr` (`skills/commit-pr/SKILL.md`), also preloaded for
-maestro, is kit-authored — the newest of the ten — and different in
-kind from both the eight above and the brief: it is the per-task
+maestro, is kit-authored and different in kind from the brief: it is
+the per-task
 Git and pull-request workflow, applied only on the user's explicit
 request, its steps spanning the task — the branch may be created
 from an agreed base before implementation begins, while the commit
-follows review and push and pull request follow completion. The
-eight product-management skills
-produce drafts; commit-pr routes an execution flow — and grants
+follows review and push and pull request follow completion. It
+routes an execution flow — and grants
 nothing: whether a Git/PR call runs, and whether anyone is asked
 first, follow the session's existing permission rules (no bypass is
 ever written), and validation belongs to the user everywhere. Its
@@ -273,11 +261,8 @@ exactly five agents — maestro, scout, the researcher, the builder,
 and the validator (see
 "Validation belongs to the user" and the caveats below).
 
-Agents are written to `~/.claude/agents/<id>.md`. The eighteen
-starter skills (`context-task`, `competitive-brief`, `metrics-review`,
-`product-brainstorming`, `roadmap-update`, `sprint-planning`,
-`stakeholder-update`, `synthesize-research`, `write-spec`, `commit-pr`,
-`react`,
+Agents are written to `~/.claude/agents/<id>.md`. The ten
+starter skills (`context-task`, `commit-pr`, `react`,
 `python`, `go`, `web-research`, `docs-research`, `papers-research`,
 `project-docs`, `no-ai-slop`) are
 copied file-by-file from `skills/<id>/` in the kit into
@@ -287,10 +272,14 @@ subdirectory included — each with its source permissions preserved;
 each skill must carry its `SKILL.md` at the directory root — a
 nested one does not satisfy that — and a skill directory that is
 itself a symlink, like any symlink inside one, is refused rather
-than followed. A role that references a skill outside its mapped
+than followed. A skill directory under `~/.claude/skills` that the
+catalog no longer names — one left by an older kit — is never read,
+moved, or removed by this command; the generated files stop carrying
+retired skills, which narrows what this kit writes, not a runtime
+revocation of files already on disk. A role that references a skill outside its mapped
 set — any skill for ranger, designer, builder, scout, or
-validator; anything other than `context-task`, the eight
-product-management skills, and `commit-pr` for maestro; or
+validator; anything other than `context-task` and `commit-pr` for
+maestro; or
 anything other than the three research skills for researcher —
 fails the install loudly instead of being silently dropped or
 misrepresented. The builder is no exception: its mapped set is
@@ -314,11 +303,21 @@ tasks the task spec names (see the guardrail caveats below).
 orchestra install claude --global
 orchestra install claude --global --kit /path/to/kit
 orchestra install claude --global --dry-run
+orchestra install claude --global --skills all
 ```
 
 Until you package the CLI locally, the same commands run in source
 form from a kit checkout: `go run ./cmd/agentsync install claude
---global [--kit path] [--dry-run]`.
+--global [--kit path] [--dry-run] [--skills selection]`.
+
+`--skills` selects the starter skills explicitly (`all`, `none`, or a
+comma-separated list of ids) and is parsed before any saved selection
+is read; the command stays non-interactive throughout. A selection
+saved by an older kit that names a starter skill retired from the
+catalog refuses the no-flag install — the recovery is a rerun with an
+explicit choice such as `--skills all`, previewed first with
+`--dry-run`. The full selection contract is
+[cli/features/install.md](cli/features/install.md).
 
 `--global` is required — it is the only supported scope, stated
 explicitly so a future project-scoped mode is never assumed. `--kit`
@@ -344,11 +343,8 @@ Each generated agent file has YAML frontmatter with, in this order:
 - `description` — the kit role's own `description`, reused verbatim.
 - `tools` — only for the six non-maestro agents; the exact allowlist
   from the table above. maestro omits the line.
-- `skills` — only for maestro and the researcher: `context-task`,
-  the eight product-management skills (`competitive-brief`,
-  `metrics-review`, `product-brainstorming`, `roadmap-update`,
-  `sprint-planning`, `stakeholder-update`, `synthesize-research`,
-  `write-spec`), and `commit-pr` for maestro, and `web-research`,
+- `skills` — only for maestro and the researcher: `context-task`
+  and `commit-pr` for maestro, and `web-research`,
   `docs-research`,
   `papers-research` for the researcher — the documented per-agent
   preload, an actual grant each.
@@ -401,9 +397,11 @@ Code's own. The role body follows verbatim, then:
   validation-belongs-to-the-user caveat.
 
 The kit's `AGENTS.base.md` is deliberately not composed into the body,
-mirroring the OpenCode installer: its verification section tells the
-agent to run Make targets, which no composed agent here may run — the
-operator rule below reserves all validation for the user. ranger,
+mirroring the OpenCode installer: its verification section now
+delegates post-implementation validation to the validator and allows
+a check to run only where the project's effective rules permit — an
+allowance the operator rule below supersedes outright, because it
+reserves all validation for the user. ranger,
 designer, scout, and the researcher are all generated without a shell
 tool; the builder's and the validator's `Bash` are coarse availability
 bounds, and each one's appended note bounds how it may be used for
@@ -419,23 +417,30 @@ Explicitly **never** written by this command:
 
 ## Validation belongs to the user (operator rule)
 
-The neutral kit's role texts — `roles/maestro.md` in particular —
-include verification instructions: running Make verification targets
-(`make changed`-style commands), `go vet`, `go test`, and similar, to
-confirm a builder's work. **For this Claude Code integration those
-instructions are superseded by the operator rule: the user owns ALL
-validation.** No installed agent — maestro included, and not via a
-delegated sub-agent either — executes Bazel, Gazelle, format, lint,
+The neutral kit's role texts no longer instruct any role to run
+checks itself: `roles/maestro.md` runs no checks and, after the
+builder returns and its own integration review, delegates the
+post-implementation validation assessment once to the validator —
+the one role that may execute a check, and only where the project's
+effective rules allow. **For this Claude Code integration the
+operator rule still supersedes even that allowance: the user owns
+ALL validation.** No installed agent — maestro included, and not via
+a delegated sub-agent either — executes Bazel, Gazelle, format, lint,
 tests, or any wrapper or Make target that invokes them.
 
-The supersession is stated in the generated artifacts themselves: the
+The boundary is stated in the generated artifacts themselves: the
 generated maestro file carries an appended **"Harness-specific
-override: validation belongs to the user"** section that names the
-role text's verification instructions and states, for this harness,
-that they are superseded — maestro's verification duty is to review
-work products read-only and hand the user the exact commands to run
-itself. The generated scout and researcher files each carry the same
-rule alongside a no-shell caveat: neither agent is generated with a
+override: validation belongs to the user"** section that restates
+the role text's own delegation — validation assessment goes to the
+validator, and maestro's verification duties stay read-only
+(reviewing work products, handing the user the exact applicable
+commands, interpreting the results the user supplies) — and adds, for
+this harness, the overriding boundary: the user owns ALL validation,
+the validator's proposed list goes to the user here, never to an
+agent run, and where anything above names a check this harness
+reserves for the user, that section wins. The generated scout and
+researcher files each carry the same rule alongside a no-shell caveat:
+neither agent is generated with a
 shell tool, so each role text's read-only shell promise is
 unsupported here (the caveats below). The generated validator file
 carries the same rule alongside its conditional-`Bash` caveat: the
@@ -539,8 +544,8 @@ claim:
   `react`, `python`, and `go` into `~/.claude/skills` makes them
   *discoverable* by any Claude Code session whose toolset includes the
   skill tool. maestro retains the skill-invocation tool and **can
-  invoke any installed skill**; only `context-task`, the eight
-  product-management skills, and `commit-pr` are actually
+  invoke any installed skill**; only `context-task` and `commit-pr`
+  are actually
   preloaded (granted) to it, so "stack-skill grants come only from the
   reconciled task spec" is maestro's behavioral discipline, not a
   technical bound this install enforces. The builder carries the
@@ -631,6 +636,66 @@ surfaced as warnings where they can be detected cheaply:
   `.claude` configuration elsewhere — parent directories, other
   projects — plus the `--agents` flag and managed policy are not
   detectable from here, and every real run says so in its warnings.
+
+## The builder's temporary-output exception (manual, user-only here)
+
+The neutral builder role carries a narrow, user-requested
+temporary-output exception (`roles/builder.md`): exactly the output
+file the task names may be saved under the canonical global
+temporary directories, through the file tools — never the shell —
+with no execution there, deletion only as its own separately
+approved task, no unrelated files, and no overwrite absent
+authorization. Under Claude Code this installer composes **no
+technical rule for it**: no `permissions` list is ever emitted (the
+schema is Claude Code's own), and the `Edit`/`Write` in the
+builder's tools line are coarse availability bounds that cannot pin
+a path — so the exception arrives through the role body, verbatim,
+and is purely behavioral. Whether a write outside the working
+directory can happen at all, and whether it prompts, follow the
+session's existing permission settings, which this installer never
+reads and never modifies; a builder that cannot make the write
+halts and reports, exactly as its role text says.
+
+If you want a technical carve-out, it is yours to write by hand, in
+your own settings — never an agent's edit, never this installer's.
+Claude Code's documented permission rules
+([permissions](https://code.claude.com/docs/en/permissions),
+[settings](https://code.claude.com/docs/en/settings)) support a
+narrow shape: an `Edit` rule naming the path, for example
+`Edit(//tmp/**)` in your own settings file. Three honest warnings
+before you copy anything:
+
+- **Name the path exactly as your session sees it.** On macOS the
+  conventional `/tmp` canonicalizes to `/private/tmp`, and the
+  actual per-process temporary directory (`$TMPDIR`) is usually
+  elsewhere — a rule naming the wrong spelling matches nothing. This
+  document cannot read your configuration, so nothing here is
+  tailored to it.
+- **`Edit` covers both the Edit and Write tools — there is no
+  separate `Write(path)` matcher.** A file-modification rule is an
+  edit-and-write rule; a genuinely write-only carve-out is not
+  expressible that way. `permissions.additionalDirectories` is no
+  narrower: it grants read and edit over whole additional
+  directories, broadly — not write-only, and not per-file.
+- **Do not widen past the exception.** `bypassPermissions` and
+  `acceptEdits` modes, broad `Bash` allows, and broad git command
+  allows all reach far past "one user-requested output file", so
+  none is recommended here; where your effective settings keep
+  asking, the asking is the boundary working — the builder halts and
+  reports rather than routing around it.
+
+Precedence is host-specific and nothing is promised across hosts:
+Claude Code documents `deny` outranking `ask` and `ask` outranking
+`allow` — a matching `ask` keeps asking even where an `allow`
+exists — while OpenCode V2 documents an ordered list where the last
+matching entry wins (the OpenCode installer composes the narrow
+temp-dir allows into its generated permissions; see
+[Installing into OpenCode](opencode-global-install.md)). Doing
+nothing at all is a valid choice here: without any manual rule the
+exception stays behavioral, a write outside the project simply
+follows your session's settings, and the operator-facing runbook
+([commit-pr-runbook.md](commit-pr-runbook.md), em português) records
+what may and may not be promised about prompts on both hosts.
 
 ## Conflicts: replaced, skipped, or refused
 
@@ -821,7 +886,7 @@ claude --agent researcher   # or the kit's independent research principal
 
 `internal/claudeinstall/install_test.go` covers the planned behaviors —
 frontmatter composition and ordering, the maestro
-context-task-plus-product-management-plus-commit-pr and
+context-task-plus-commit-pr and
 researcher research-skill preloads, the per-role tools allowlists,
 the appended harness-specific notes (maestro's validation override,
 the scout's and the researcher's no-shell,

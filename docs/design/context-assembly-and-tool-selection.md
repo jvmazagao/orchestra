@@ -194,8 +194,11 @@ unbuilt interface's concrete shape.
   (`read`, `search`, or a consultation lookup), so the coverage a given
   search actually had is visible later rather than assumed.
 - **Verification paths.** How results will be checked for this task —
-  for this kit, the Makefile targets `AGENTS.base.md` already names
-  (`make fmt`, `make lint`, `make test`, `make changed`). A repo
+  for this kit, the Makefile targets the repo itself declares
+  (`make fmt`, `make lint`, `make test`, `make changed`) — `AGENTS.base.md`
+  no longer names them itself: its verification section delegates
+  post-implementation validation once to the validator, which discovers
+  the project's declared checks read-only. A repo
   instruction naming a different verification command is **not**
   automatically treated as an equivalent substitute merely because it
   addresses the same ground: per [Coding-policy

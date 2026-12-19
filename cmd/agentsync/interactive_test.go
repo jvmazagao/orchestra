@@ -1,24 +1,19 @@
 package main
 
-// Unit tests for the interactive layer: the models collector's merge
-// seam (chosen agents take their new models, every unchosen agent keeps
-// the model in its own file — no current state is ever lost), the
-// review rendering, the fail-closed guards that fire before any prompt,
-// and the huh confirm adapter that strips the CLI's literal-yes tail.
-
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"agentkit/internal/opencodeinstall"
+	"agentkit/internal/skillselection"
 	"agentkit/internal/terminalui"
 )
 
-// fixedCurrent builds one current-models map over all seven fixed
-// agents, each under its own id-derived model.
 func fixedCurrent() map[string]string {
 	current := map[string]string{}
 	for _, id := range opencodeinstall.FixedRoleIDs() {
@@ -27,11 +22,6 @@ func fixedCurrent() map[string]string {
 	return current
 }
 
-// TestMergeKeptModelsKeepsUnchosenCurrent pins the interactive models
-// contract at the seam where the group's choices land: the chosen
-// agents' freshly selected models win, every UNchosen agent keeps the
-// model in its own file, and no fixed agent loses its entry — the map
-// the models core receives is complete, never partial.
 func TestMergeKeptModelsKeepsUnchosenCurrent(t *testing.T) {
 	ids := opencodeinstall.FixedRoleIDs()
 	current := fixedCurrent()
@@ -86,10 +76,6 @@ func TestMergeKeptModelsRefusesUnchosenWithoutCurrent(t *testing.T) {
 	}
 }
 
-// TestSelectModelChangesRequiresEveryCurrentModel pins the guard that
-// fires before any prompt: the models flow needs all seven agents
-// installed, so one agent with no current model ends the flow with a
-// named error — the UI is never asked anything.
 func TestSelectModelChangesRequiresEveryCurrentModel(t *testing.T) {
 	current := fixedCurrent()
 	delete(current, opencodeinstall.RoleBuilder)
@@ -103,9 +89,6 @@ func TestSelectModelChangesRequiresEveryCurrentModel(t *testing.T) {
 	}
 }
 
-// TestSelectInstallModelsNoNewAgents pins the no-prompt install path:
-// with nothing new to create the collector returns an empty map without
-// touching the UI — the interactive install runs non-interactively.
 func TestSelectInstallModelsNoNewAgents(t *testing.T) {
 	models, err := selectInstallModels(&terminalui.UI{}, nil, fixedCurrent())
 	if err != nil {
@@ -116,10 +99,6 @@ func TestSelectInstallModelsNoNewAgents(t *testing.T) {
 	}
 }
 
-// TestModelsReviewRendersEveryState pins the review lines the flow
-// prints before its apply confirm: a kept agent names the model in its
-// own file, a changed agent shows old -> new, a new agent shows its
-// fresh model.
 func TestModelsReviewRendersEveryState(t *testing.T) {
 	ids := []string{opencodeinstall.RoleMaestro, opencodeinstall.RoleRanger, opencodeinstall.RoleScout}
 	current := map[string]string{
@@ -127,9 +106,9 @@ func TestModelsReviewRendersEveryState(t *testing.T) {
 		opencodeinstall.RoleRanger:  "provider/cur-ranger",
 	}
 	models := map[string]string{
-		opencodeinstall.RoleMaestro: "provider/cur-maestro", // kept
-		opencodeinstall.RoleRanger:  "provider2/new-ranger", // changed
-		opencodeinstall.RoleScout:   "provider2/new-scout",  // new
+		opencodeinstall.RoleMaestro: "provider/cur-maestro",
+		opencodeinstall.RoleRanger:  "provider2/new-ranger",
+		opencodeinstall.RoleScout:   "provider2/new-scout",
 	}
 
 	review := modelsReview(ids, current, models)
@@ -144,8 +123,6 @@ func TestModelsReviewRendersEveryState(t *testing.T) {
 	}
 }
 
-// TestUnchosenPreservesIDsOrder pins the helper the partial-selection
-// error uses: the missing IDs come back in the caller's order.
 func TestUnchosenPreservesIDsOrder(t *testing.T) {
 	ids := opencodeinstall.FixedRoleIDs()
 	got := unchosen(ids, []string{ids[1], ids[4]})
@@ -160,8 +137,6 @@ func TestUnchosenPreservesIDsOrder(t *testing.T) {
 	}
 }
 
-// TestMenuAbortMapsCancellationToExitCodes pins the session exit codes:
-// a user cancellation is a clean exit 0, an operational failure is 1.
 func TestMenuAbortMapsCancellationToExitCodes(t *testing.T) {
 	if code := menuAbort(terminalui.ErrCancelled); code != 0 {
 		t.Errorf("menuAbort(ErrCancelled) = %d, want 0", code)
@@ -183,25 +158,16 @@ type fakeConfirmUI struct {
 	err     error
 }
 
-// Print records plan body text.
 func (f *fakeConfirmUI) Print(text string) {
 	f.out.WriteString(text)
 }
 
-// ConfirmApply snapshots the body printed so far and replays the
-// configured answer.
 func (f *fakeConfirmUI) ConfirmApply() (bool, error) {
 	f.asked++
 	f.atAsk = f.out.String()
 	return f.confirm, f.err
 }
 
-// TestHuhUninstallConfirmPrintsBodyAndAsks pins the adapter between
-// the uninstall plans and the confirm UI: the plan body prints
-// through the UI before the confirm asks exactly once, the CLI's
-// literal-yes tail never leaks into the interactive flow, and a
-// cancelled confirm is the clean terminalui.ErrCancelled. The fake
-// stands in for the real UI, so no test drives a real huh form.
 func TestHuhUninstallConfirmPrintsBodyAndAsks(t *testing.T) {
 	ui := &fakeConfirmUI{err: terminalui.ErrCancelled}
 
@@ -223,34 +189,18 @@ func TestHuhUninstallConfirmPrintsBodyAndAsks(t *testing.T) {
 	}
 }
 
-// TestRunInteractiveRejectsUnexpectedArgument pins the usage contract.
 func TestRunInteractiveRejectsUnexpectedArgument(t *testing.T) {
 	if code := runInteractive([]string{"unexpected"}); code != 2 {
 		t.Fatalf("runInteractive code = %d, want 2", code)
 	}
 }
 
-// TestRunInteractiveWithoutTTYFailsClosed pins the terminal gate: the
-// menu needs an interactive terminal, and go test runs over pipes, so
-// the command refuses with exit 1 before any form renders.
 func TestRunInteractiveWithoutTTYFailsClosed(t *testing.T) {
 	if code := runInteractive(nil); code != 1 {
 		t.Fatalf("runInteractive without an interactive terminal = %d, want fail-closed exit 1", code)
 	}
 }
 
-// --- the plan->confirm->apply flow seam --------------------------------
-//
-// The seams exist so this ordering — and the zero-writes-on-cancel
-// contract — are pinnable without a terminal and without kit fixtures:
-// the real no-writes guarantee underneath them is the backends' own
-// dry-run behavior, pinned in the installer packages' tests.
-
-// TestPlanConfirmApplyRunsPreviewBeforeConfirm pins the flow
-// skeleton's ordering: exactly one dry-run pass runs first, the
-// confirm seam decides, and only an accepted confirm runs the real
-// pass — the backend's own dry run is the preview, never a fabricated
-// one.
 func TestPlanConfirmApplyRunsPreviewBeforeConfirm(t *testing.T) {
 	var calls []string
 	confirms := 0
@@ -276,13 +226,8 @@ func TestPlanConfirmApplyRunsPreviewBeforeConfirm(t *testing.T) {
 	}
 }
 
-// TestPlanConfirmApplyDeclineAndCancelWriteNothing pins the
-// zero-writes contract at the seam: a declined confirm runs ONE
-// preview pass and never the real pass, and a ctrl-c abort at the
-// confirm is the same clean exit. The printed line says the CURRENT
-// operation wrote nothing — it never claims the whole session did.
 func TestPlanConfirmApplyDeclineAndCancelWriteNothing(t *testing.T) {
-	// A decline: preview only.
+
 	var passes []bool
 	code := planConfirmApply(func() (bool, error) { return false, nil }, func(dryRun bool) int {
 		passes = append(passes, dryRun)
@@ -295,7 +240,6 @@ func TestPlanConfirmApplyDeclineAndCancelWriteNothing(t *testing.T) {
 		t.Errorf("a declined confirm ran passes %v, want the dry-run pass only", passes)
 	}
 
-	// A ctrl-c at the confirm: still zero real passes.
 	passes = nil
 	code = planConfirmApply(func() (bool, error) { return false, terminalui.ErrCancelled }, func(dryRun bool) int {
 		passes = append(passes, dryRun)
@@ -309,9 +253,6 @@ func TestPlanConfirmApplyDeclineAndCancelWriteNothing(t *testing.T) {
 	}
 }
 
-// TestPlanConfirmApplyPropagatesCoreCodes pins the code plumbing: a
-// failed preview returns its code before the confirm is ever asked,
-// and the real pass's code is the flow's code.
 func TestPlanConfirmApplyPropagatesCoreCodes(t *testing.T) {
 	confirmed := false
 	code := planConfirmApply(func() (bool, error) { confirmed = true; return true, nil }, func(dryRun bool) int {
@@ -375,12 +316,171 @@ func TestOpencodeModelsFlowSharesOneModelsMap(t *testing.T) {
 		}
 	}
 
-	// A declined confirm never reaches the core's real pass.
 	calls = nil
 	if code := opencodeModelsFlow(func() (bool, error) { return false, nil }, models, core); code != 0 {
 		t.Fatalf("a declined models flow = %d, want 0", code)
 	}
 	if len(calls) != 1 || !calls[0].dryRun {
 		t.Errorf("a declined models flow ran %v, want the preview pass only", calls)
+	}
+}
+
+func skillsCatalogKit(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, id := range skillselection.IDs {
+		dir := filepath.Join(root, "skills", id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("create %s: %v", dir, err)
+		}
+		doc := "---\nname: " + id + "\ndescription: The " + id + " starter skill.\n---\nOne body line.\n"
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(doc), 0o644); err != nil {
+			t.Fatalf("write %s/SKILL.md: %v", id, err)
+		}
+	}
+	return root
+}
+
+func writeSelectionState(t *testing.T, root, harness string, sel skillselection.Selection) {
+	t.Helper()
+	if err := os.MkdirAll(skillselection.StateDir(root), 0o755); err != nil {
+		t.Fatalf("create %s: %v", skillselection.StateDir(root), err)
+	}
+	data, err := skillselection.EncodeSelection(sel, harness)
+	if err != nil {
+		t.Fatalf("encoding the selection state: %v", err)
+	}
+	if err := os.WriteFile(skillselection.StatePath(root), data, 0o644); err != nil {
+		t.Fatalf("write the selection state: %v", err)
+	}
+}
+
+func TestSelectedToggleValuesMapsRows(t *testing.T) {
+	toggles := []skillselection.Toggle{
+		{Value: "commit-pr", Label: "Workflow — commit-pr", IDs: []string{"commit-pr"}},
+		{Value: "react", Label: "Stack — react", IDs: []string{"react"}},
+		{
+			Value: "research",
+			Label: "Research — web-research, docs-research, papers-research",
+			IDs:   []string{"web-research", "docs-research", "papers-research"},
+		},
+		{Value: "no-ai-slop", Label: "Writing — no-ai-slop", IDs: []string{"no-ai-slop"}},
+	}
+	sel, err := skillselection.FromIDs([]string{
+		"commit-pr",
+		"web-research",
+		"docs-research",
+		"papers-research",
+	})
+	if err != nil {
+		t.Fatalf("building the saved selection: %v", err)
+	}
+	got := selectedToggleValues(toggles, sel)
+	if want := []string{"commit-pr", "research"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("selectedToggleValues = %v, want %v", got, want)
+	}
+
+	sel, err = skillselection.FromIDs([]string{"commit-pr"})
+	if err != nil {
+		t.Fatalf("building the smaller selection: %v", err)
+	}
+	if got := selectedToggleValues(toggles, sel); !reflect.DeepEqual(got, []string{"commit-pr"}) {
+		t.Fatalf("without research selectedToggleValues = %v, want just commit-pr", got)
+	}
+	if got := selectedToggleValues(toggles, skillselection.Core()); len(got) != 0 {
+		t.Fatalf("a core-only selection preselects %v, want no rows", got)
+	}
+}
+
+// TestSelectStarterSkillsRefusesCorruptSavedState pins the fail-closed
+// order: a saved state that cannot be validated refuses the flow
+// BEFORE the form renders and before anything prints — the same
+// refusal the backend's own resolution would make later, never a
+// silent fall back to an unpreselected prompt.
+func TestSelectStarterSkillsRefusesCorruptSavedState(t *testing.T) {
+	kitRoot := skillsCatalogKit(t)
+	globalRoot := t.TempDir()
+	if err := os.MkdirAll(skillselection.StateDir(globalRoot), 0o755); err != nil {
+		t.Fatalf("create the state directory: %v", err)
+	}
+	if err := os.WriteFile(skillselection.StatePath(globalRoot), []byte("not a selection\n"), 0o644); err != nil {
+		t.Fatalf("write the corrupt state: %v", err)
+	}
+	var out bytes.Buffer
+	ui := &terminalui.UI{Out: &out}
+
+	sel, err := selectStarterSkills(ui, kitRoot, globalRoot, skillselection.HarnessOpencode)
+	if err == nil {
+		t.Fatalf("a corrupt saved state must refuse the flow, got %v", sel)
+	}
+	if !strings.Contains(err.Error(), "skills-selection.json") {
+		t.Errorf("the refusal must name the state file: %v", err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("nothing may print before the refusal, got %q", out.String())
+	}
+}
+
+func TestSelectStarterSkillsRefusesTheOtherHarnessState(t *testing.T) {
+	kitRoot := skillsCatalogKit(t)
+	globalRoot := t.TempDir()
+	sel, err := skillselection.FromIDs([]string{"commit-pr"})
+	if err != nil {
+		t.Fatalf("building the selection: %v", err)
+	}
+	writeSelectionState(t, globalRoot, skillselection.HarnessClaude, sel)
+	var out bytes.Buffer
+	ui := &terminalui.UI{Out: &out}
+
+	got, err := selectStarterSkills(ui, kitRoot, globalRoot, skillselection.HarnessOpencode)
+	if err == nil {
+		t.Fatalf("the other harness's state must refuse the flow, got %v", got)
+	}
+	if !strings.Contains(err.Error(), "belongs to the other harness") {
+		t.Errorf("the refusal must name the harness mismatch: %v", err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("nothing may print before the refusal, got %q", out.String())
+	}
+}
+
+func TestSelectStarterSkillsNoSavedStateNoticesThenFailsClosed(t *testing.T) {
+	t.Setenv("TERM", "dumb")
+	kitRoot := skillsCatalogKit(t)
+	globalRoot := t.TempDir()
+	var out bytes.Buffer
+	ui := &terminalui.UI{Out: &out}
+
+	sel, err := selectStarterSkills(ui, kitRoot, globalRoot, skillselection.HarnessClaude)
+	if err == nil {
+		t.Fatalf("TERM=dumb must refuse the form, got %v", sel)
+	}
+	if !strings.Contains(err.Error(), "TERM=dumb") {
+		t.Errorf("the refusal must name the dumb terminal: %v", err)
+	}
+	for _, want := range []string{
+		"no saved starter-skill selection",
+		"kept but not enabled until you select it",
+		"Required (always installed): context-task",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the prompt output is missing %q: %q", want, out.String())
+		}
+	}
+}
+
+func TestSelectStarterSkillsRefusesKitWithoutStarterSkills(t *testing.T) {
+	var out bytes.Buffer
+	ui := &terminalui.UI{Out: &out}
+
+	sel, err := selectStarterSkills(ui, t.TempDir(), t.TempDir(), skillselection.HarnessOpencode)
+	if err == nil {
+		t.Fatalf("a kit without the starter skills must refuse the flow, got %v", sel)
+	}
+	if !strings.Contains(err.Error(), "context-task") {
+		t.Errorf("the refusal must name the first missing starter skill: %v", err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("nothing may print before the refusal, got %q", out.String())
 	}
 }

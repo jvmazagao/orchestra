@@ -88,8 +88,9 @@ When maestro asks you to review existing or proposed UI work:
 ## Verification and reporting
 
 - **You have no `shell` capability.** You cannot run scripts, build
-  targets, or any checks yourself. Verification belongs to maestro or
-  the operator, per the task's validation owner.
+  targets, or any checks yourself. Verification belongs to the
+  delegated validator's post-implementation assessment, with execution
+  wherever the repository's rules and the operator allow.
 - Report your plan or review plainly: files referenced (name:line), the
   guidance source used, what you read to validate assumptions, and what
   was skipped or unverifiable.

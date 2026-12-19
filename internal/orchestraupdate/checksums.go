@@ -11,18 +11,13 @@ import (
 	"strings"
 )
 
-// familyPattern is the charset allowed between "orchestra-<tag>-" and
-// ".tar.gz" in a release-level SHA256SUMS entry: platform identifiers
-// from the same release's charset.
 var familyPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]+$`)
 
-// sumsEntry is one parsed "<sha256>  <name>" line.
 type sumsEntry struct {
 	Sum  string
 	Name string
 }
 
-// isLowerHex reports whether s is exactly 64 lowercase hex characters.
 func isLowerHex(s string) bool {
 	if len(s) != 64 {
 		return false
@@ -35,14 +30,6 @@ func isLowerHex(s string) bool {
 	return true
 }
 
-// parseSums strictly parses the two-space "<sha256>  <name>" lines the
-// release packaging writes (sha256sum/shasum -c format). Every line
-// must be exactly that: 64 lowercase hex characters, two spaces, and a
-// non-empty name with no leading or trailing whitespace. Empty files,
-// empty or malformed lines (including one-space and uppercase variants
-// and CR line endings), and duplicate names are all refused — near
-// misses that a lenient parser might silently accept are exactly what
-// strict parsing exists to catch. source names the file in errors.
 func parseSums(data []byte, source string) ([]sumsEntry, error) {
 	text := strings.TrimSuffix(string(data), "\n")
 	if text == "" {
@@ -78,10 +65,6 @@ func parseSums(data []byte, source string) ([]sumsEntry, error) {
 	return entries, nil
 }
 
-// tarballHashFromSums returns the expected SHA-256 of the platform
-// tarball from the release-level SHA256SUMS entries: exactly one entry
-// may name the tarball, and every entry in the file must belong to the
-// same release's tarball family (orchestra-<tag>-<platform>.tar.gz).
 func tarballHashFromSums(entries []sumsEntry, tarballName, tag string) (string, error) {
 	family := "orchestra-" + tag + "-"
 	var want string
@@ -130,10 +113,6 @@ func safeRelName(name string) error {
 	return nil
 }
 
-// stageManifest parses a bundle's stage SHA256SUMS into a
-// slash-relative-path -> sha256 map. Every name must be a safe relative
-// path. The manifest never lists itself; that exclusion is enforced by
-// the bundle verification, not here.
 func stageManifest(data []byte, source string) (map[string]string, error) {
 	entries, err := parseSums(data, source)
 	if err != nil {
@@ -149,7 +128,6 @@ func stageManifest(data []byte, source string) (map[string]string, error) {
 	return manifest, nil
 }
 
-// fileSHA256 streams a file into its SHA-256 hex digest.
 func fileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {

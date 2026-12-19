@@ -17,38 +17,25 @@ import (
 )
 
 const (
-	// repoOwner and repoName identify the only repository this updater
-	// ever talks to, by explicit user approval.
 	repoOwner = "jvmazagao"
 	repoName  = "orchestra"
-	// userAgent identifies the anonymous client; GitHub requires one.
+
 	userAgent = "orchestra-update"
-	// apiHost is the only production API endpoint host.
+
 	apiHost = "api.github.com"
 )
 
-// defaultAssetHosts are the only production hosts a release asset may be
-// downloaded from, including every redirect hop. github.com serves the
-// official asset URLs; redirects land on a signed-URL host — classically
-// objects.githubusercontent.com, and release-assets.githubusercontent.com,
-// which GitHub's current release downloads commonly redirect to. Each is
-// allowlisted exactly, never by wildcard: if GitHub retires or renames a
-// host, remove it here and updates fail closed until the list is fixed.
 var defaultAssetHosts = []string{"github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"}
 
-// Bounds. Package vars (not consts) so tests can tighten them for cheap,
-// offline failure injection; production values are generous but finite.
 var (
-	apiMaxBytes     int64 = 10 << 20 // release JSON
-	sumsMaxBytes    int64 = 1 << 20  // SHA256SUMS asset
+	apiMaxBytes     int64 = 10 << 20
+	sumsMaxBytes    int64 = 1 << 20
 	tarballMaxBytes int64 = 256 << 20
 	apiTimeout            = 30 * time.Second
 	downloadTimeout       = 5 * time.Minute
 	maxRedirects          = 5
 )
 
-// apiRelease is the subset of the GitHub release JSON this updater uses.
-// The wire field is tag_name; the struct keeps the domain name Tag.
 type apiRelease struct {
 	Tag        string     `json:"tag_name"`
 	Draft      bool       `json:"draft"`
@@ -62,15 +49,12 @@ type apiAsset struct {
 	Size               int64  `json:"size"`
 }
 
-// assetRef is one release asset to download, exactly as the release
-// lists it.
 type assetRef struct {
 	Name string
 	URL  string
 	Size int64
 }
 
-// extraHostSet returns the injected allowlist extensions as a set.
 func (o Options) extraHostSet() map[string]bool {
 	set := make(map[string]bool, len(o.ExtraHosts))
 	for _, h := range o.ExtraHosts {
@@ -79,14 +63,10 @@ func (o Options) extraHostSet() map[string]bool {
 	return set
 }
 
-// allowAPIHost reports whether host may serve the API call.
 func (o Options) allowAPIHost(host string) bool {
 	return host == apiHost || o.extraHostSet()[host]
 }
 
-// allowAssetHost reports whether host may serve or redirect a release
-// asset download: exactly one of the production asset hosts in
-// defaultAssetHosts, or one of the test-injected extras.
 func (o Options) allowAssetHost(host string) bool {
 	for _, allowed := range defaultAssetHosts {
 		if host == allowed {
@@ -96,10 +76,6 @@ func (o Options) allowAssetHost(host string) bool {
 	return o.extraHostSet()[host]
 }
 
-// clientFor returns a copy of the configured base client with the given
-// timeout and redirect policy. The base client's transport (including a
-// test-injected TLS configuration) is reused; CheckRedirect is always
-// overridden here so redirects can never escape the bounds.
 func (o Options) clientFor(timeout time.Duration, policy func(*http.Request, []*http.Request) error) *http.Client {
 	base := o.HTTPClient
 	if base == nil {
@@ -111,7 +87,6 @@ func (o Options) clientFor(timeout time.Duration, policy func(*http.Request, []*
 	return &c
 }
 
-// apiRedirectPolicy allows only HTTPS hops to allowlisted API hosts.
 func (o Options) apiRedirectPolicy() func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
 		if len(via) >= maxRedirects {
@@ -124,7 +99,6 @@ func (o Options) apiRedirectPolicy() func(*http.Request, []*http.Request) error 
 	}
 }
 
-// assetRedirectPolicy allows only HTTPS hops to allowlisted asset hosts.
 func (o Options) assetRedirectPolicy() func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
 		if len(via) >= maxRedirects {
@@ -137,7 +111,6 @@ func (o Options) assetRedirectPolicy() func(*http.Request, []*http.Request) erro
 	}
 }
 
-// readBounded reads at most max bytes from r, refusing anything larger.
 func readBounded(r io.Reader, max int64) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(r, max+1))
 	if err != nil {
@@ -149,8 +122,6 @@ func readBounded(r io.Reader, max int64) ([]byte, error) {
 	return data, nil
 }
 
-// checkAPIEndpoint validates the configured API base URL: HTTPS on an
-// allowlisted host only.
 func (o Options) checkAPIEndpoint(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -165,10 +136,6 @@ func (o Options) checkAPIEndpoint(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// fetchLatestRelease performs the one anonymous API call. No
-// Authorization header is ever set, no .netrc is read (net/http never
-// reads one), and no gh or token is ever consulted: a private repository
-// simply fails, with guidance.
 func fetchLatestRelease(o Options) (*apiRelease, error) {
 	endpoint, err := o.checkAPIEndpoint(o.APIBaseURL)
 	if err != nil {
@@ -211,9 +178,6 @@ func fetchLatestRelease(o Options) (*apiRelease, error) {
 	return &out, nil
 }
 
-// findAssets resolves the two required assets by exact name. Duplicates
-// are ambiguous and refused; a missing asset is a clear error listing
-// what the release actually carries.
 func findAssets(rel *apiRelease, tarballName, sumsName string) (assetRef, assetRef, error) {
 	var tarballs, sums []assetRef
 	var found []string
@@ -247,10 +211,6 @@ func findAssets(rel *apiRelease, tarballName, sumsName string) (assetRef, assetR
 	return tarballs[0], sums[0], nil
 }
 
-// checkAssetURL validates one release asset URL before any request:
-// HTTPS, an allowlisted host, an official release-asset path under
-// /<owner>/<repo>/releases/download/, and the asset name as the final
-// path element.
 func (o Options) checkAssetURL(a assetRef) error {
 	u, err := url.Parse(a.URL)
 	if err != nil {
@@ -272,9 +232,6 @@ func (o Options) checkAssetURL(a assetRef) error {
 	return nil
 }
 
-// doFetch downloads one asset into w, bounded in size and time, hashing
-// as it copies. The returned hash lets the caller verify the tarball
-// against the manifest while it is still in the staging area.
 func doFetch(o Options, a assetRef, maxBytes int64, w io.Writer) (int64, string, error) {
 	if err := o.checkAssetURL(a); err != nil {
 		return 0, "", err
@@ -313,8 +270,6 @@ func doFetch(o Options, a assetRef, maxBytes int64, w io.Writer) (int64, string,
 	return n, hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// fetchAsset downloads a small asset fully into memory (the SHA256SUMS
-// manifest is the only user).
 func fetchAsset(o Options, a assetRef, maxBytes int64) ([]byte, error) {
 	var buf bytes.Buffer
 	if _, _, err := doFetch(o, a, maxBytes, &buf); err != nil {
@@ -323,8 +278,6 @@ func fetchAsset(o Options, a assetRef, maxBytes int64) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// fetchAssetToFile downloads an asset into an exclusively created file
-// and returns its size and SHA-256.
 func fetchAssetToFile(o Options, a assetRef, maxBytes int64, destPath string) (int64, string, error) {
 	f, err := os.OpenFile(destPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {

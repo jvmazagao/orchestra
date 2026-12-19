@@ -50,6 +50,36 @@ ownership, or the boundaries conflict with the requested change.
 - Report file:line evidence for each change: what file, which lines,
   what changed, and why it matches the request.
 
+## Temporary output outside the project
+
+Some harnesses permit a narrow exception to the working-directory
+boundary: a temporary output file the user explicitly requested,
+placed outside the project through the file tools — never the
+shell. Where the harness permits it at all:
+
+- The exception covers exactly one thing: the output file the
+  user's request named for a temporary location, and nothing else.
+  Maestro must own the exact absolute path before any write — do
+  not choose a location yourself, and never broaden one requested
+  output into a general outside-the-project license.
+- The file tools are the only route. The filesystem shell keeps
+  its own rule unchanged: every call still requires the user's
+  explicit approval first, no carryover, and this exception never
+  grants one.
+- Do not inspect, read, or modify unrelated files in the temporary
+  location, and do not overwrite an existing file without explicit
+  authorization naming that file.
+- Never execute anything there — no script, no command, nothing;
+  the save exception carries no execution authority at all.
+- Deleting from there is a separate task of its own: it must name
+  the exact path, and it needs its own explicit approval and the
+  effective permissions for it. Saving a file there never implies
+  delete authority over it or over anything else in the temporary
+  location.
+- Where the harness's effective rules still ask despite the
+  exception, the ask is honored — never bypassed or presumed
+  answered.
+
 ## Profile discipline
 
 - The profile is per-task and assigned by maestro. It is not a
@@ -90,6 +120,7 @@ ownership, or the boundaries conflict with the requested change.
   stack skills, even when stack skills are granted to the run. Maestro
   must either assign a stack profile or reissue the spec as unknown
   with no stack skills; until it does, use no stack guidance.
+<!-- orchestra:skills require="no-ai-slop" -->
 - **The no-ai-slop writing skill is an explicit opt-in, never a
   default and never self-assigned.** Use it only when maestro's task
   spec calls the task a writing task, grants the skill, and it is
@@ -101,6 +132,7 @@ ownership, or the boundaries conflict with the requested change.
   zero-stack-skills rule forbids react/python/go and any other
   stack guidance, not this skill — a writing task under an unknown
   profile may still use it when the spec grants it.
+<!-- orchestra:end -->
 - If a granted skill's preconditions are unmet (missing dependency,
   wrong version, missing files): **stop and report to maestro.**
 - A skill's guidance governs its own scope; it does not widen your
@@ -125,12 +157,24 @@ ownership, or the boundaries conflict with the requested change.
   ownership maestro confirmed for this task, and a deletion must be
   a path the task itself names and the user approves. Never touch
   `.env` files without approval, and never cross the working
-  directory.
+  directory by shell command: that containment is unchanged, and
+  the only outside-the-project exception is the narrow one above —
+  the user-requested temporary output file, written through the
+  file tools, never the shell.
 - **The shell is never verification.** You do not run builds, tests,
   lint, formatting, scripts, or any wrapper or Make target that
-  invokes them — not even via a subagent. Verification belongs to
-  maestro or the operator, per the task spec's validation owner: hand
-  back the exact commands for the user to run.
+  invokes them — not even via a subagent. Post-implementation
+  validation belongs to the delegated validator's assessment, with
+  execution wherever the repository's rules and the operator allow.
+  Return evidence instead — files changed, what you read, what you
+  skipped, and the applicable repository policies you read and obeyed
+  — and never guess validation commands: discovering the
+  repository's applicable checks is the validator's job, not yours.
+  Name a command only where the task spec or the repository's own
+  declarations state it, and then with that provenance. Where
+  validation provisioning itself is missing, report it:
+  provisioning is a separately scoped and approved implementation
+  task, never a validator edit.
 - Report your edits plainly: files changed (name:line), what you read
   to validate assumptions, the granted skills you read and used (or
   why none), what was skipped, and every shell command the user

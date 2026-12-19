@@ -52,7 +52,9 @@ implement → review.
   that is merely discoverable or that a host confirms as "available";
   availability is not a grant and implies no automatic injection.
   Delegates implementation to builder against that spec, then owns
-  integration review and verification through the kit's Make targets.
+  the integration review and — running no checks itself — delegates
+  the post-implementation validation assessment once to the
+  validator.
 - **`roles/ranger.md`**: tier `fast`, capabilities `read, search` only (no
   `edit`, no `shell`). Consumes maestro's brief and performs bounded,
   read-only discovery, returning a task-bounded **impact tree** with three
@@ -72,7 +74,8 @@ implement → review.
   context — designer reads it itself), then project design docs/tokens/
   components, then verified source patterns. Does not implement; flags
   visual-verification needs and user-facing copy changes to maestro.
-- **`roles/builder.md`**: tier `fast`, capabilities `read, search, edit`.
+- **`roles/builder.md`**: tier `fast`, capabilities `read, search, edit,
+  shell`.
   Implements only within the exact file ownership, stack profile, and
   skills **actually granted to the run** that maestro's reconciled task
   spec fixes. Stops and reports to maestro if ownership is unclear, the
@@ -80,8 +83,10 @@ implement → review.
   are unmet, or the spec combines an unknown profile with a granted stack
   skill (an unknown profile means role-only with zero definitive stack
   skills even when a stack skill has been granted to the run — builder does
-  not use it). Has no `shell` capability; verification belongs to maestro
-  or the operator.
+  not use it). Its `shell` is approval-gated and filesystem-only —
+  never verification: post-implementation validation assessment is
+  delegated by maestro to the validator, and where an operator
+  reserves validation, it stays the user's.
 - **`roles/researcher.md`**: tier `strong`, capabilities `read, search,
   shell, web`. Optional: maestro triggers it, before or after ranger and
   before or after designer when a plan exists, on a specific, identified

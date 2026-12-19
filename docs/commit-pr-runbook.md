@@ -19,19 +19,23 @@ a configuração manual futura descrita abaixo é sua, feita por você.
   percorre a tarefa: o branch pode nascer no início, a partir da
   base acordada; o commit segue a revisão; push e pull request
   seguem a conclusão.
-- **Fluxo de execução, não rascunho.** Diferente das oito skills de
-  product-management — cujos produtos são rascunhos que nunca mutam nem
-  enviam mensagens a sistemas externos —, `commit-pr` roteia um fluxo
+- **Fluxo de execução, não rascunho.** `commit-pr` roteia um fluxo
   de execução (revisão, stage, commit, push, PR) sob as regras
   efetivas da execução.
 - **Nada concede.** A skill e qualquer instrução
   global não ampliam permissão alguma: toda aprovação de execução vem
   das regras
-  efetivas do projeto, da sessão e do operador. O instalador mantém o
-  shell como `ask` (ver
-  [docs/opencode-global-install.md](opencode-global-install.md) e
-  [docs/claude-code-global-install.md](claude-code-global-install.md));
-  este runbook não propõe mudar isso.
+  efetivas do projeto, da sessão e do operador. O instalador do
+  OpenCode passou a compor no shell do maestro gerado um allowlist
+  estático e estreito sobre uma base `ask` — conveniência apenas,
+  nunca aplicação de tarefa nem promessa de ausência de prompt
+  (ver
+  [docs/opencode-global-install.md](opencode-global-install.md));
+  o instalador do Claude Code não escreve regra de permissão alguma
+  ([docs/claude-code-global-install.md](claude-code-global-install.md)).
+  Todo prompt que o runtime levanta é honrado, e as regras do
+  projeto podem continuar exigindo aprovação por chamada. Este
+  runbook não propõe mudar nada disso.
 
 ## Gatilho — pedido explícito, e só ele
 
@@ -181,54 +185,82 @@ verificação que não rodou.
   explícita por chamada; nenhum Git/PR automático acontece aqui.
   Alterar o código-fonte do kit não muda as permissões de um host já
   instalado.
-- **O instalador mantém o shell como `ask`.** As superfícies compostas
-  pelos instaladores carregam shell ask-gated por padrão — o maestro
-  instalado no OpenCode tem `shell: ask` hoje. Este runbook não muda
-  isso e nenhum passo aqui edita o output do instalador.
-- Chamadas Git/PR "automáticas" exigiriam o host configurado
-  manualmente — e apenas onde a precedência efetiva do host realmente
-  permitir o allowlist. Conflito entre allowlist desejado e regra
-  efetiva mais estrita é reportado ao usuário, nunca contornado, numa
-  improvisação, num bypass ou numa alegação de override.
-- **Allowlist técnica de comandos não existe no kit — e não é
-  proposta aqui.** Não há evidência local de suporte seguro a
-  command matching de chamadas de shell nem de precedência do host
-  sobre o `ask` composto; o instalador segue emitindo `shell: ask`
-  inalterado, e este runbook não prescreve configuração copy-paste
-  nem glob `git*`/`gh*` — apenas os comandos elegíveis abaixo,
-  como escopo conceitual.
+- **O que o instalador do OpenCode agora gera — ainda não instalado
+  em hosts antigos.** O maestro gerado carrega uma base `shell: ask`
+  com um allowlist estático e estreito por cima: exatamente os oito
+  padrões literais `git status *`, `git diff *`, `git log *`,
+  `git switch -c *`, `git add *`, `git commit *`, `git push *` e
+  `gh pr create *` — os mesmos comandos elegíveis da seção acima —
+  cada um terminando em ` *`, forma que, pela documentação oficial
+  do V2, cobre também o comando puro; e, depois deles, negações
+  prefixadas das formas perigosas (`git push --force *`,
+  `--force-with-lease`, `-f`, `--mirror`, `--delete`, `--no-verify`;
+  `git commit --amend *`, `--no-verify`), emitidas por último porque
+  no V2 vence a última entrada que casa. Nenhum glob `git *`/`gh *`,
+  nenhum allow genérico de shell; os demais agentes gerados seguem
+  `ask` ou `deny` como antes. Um host instalado por uma versão
+  anterior do kit mantém os bytes antigos até a reinstalação
+  explícita; a sessão em execução não muda sozinha.
+- Chamadas Git/PR "automáticas" continuam sem promessa daqui. O
+  allowlist é estático e prefixado, não validação exaustiva de
+  flags — uma flag perigosa reordenada para o fim da chamada pode
+  escapar dos padrões — e não é aplicação de tarefa: a autorização
+  explícita por tarefa do fluxo continua valendo, todo prompt que
+  o runtime levanta é honrado, e as regras do projeto podem
+  continuar exigindo aprovação por chamada. Conflito entre
+  allowlist desejado e regra efetiva mais estrita é reportado ao
+  usuário, nunca contornado, numa improvisação, num bypass ou numa
+  alegação de override.
+- **Allowlist técnica agora existe, estreita — e não é proposta aqui
+  ampliá-la.** Os oito padrões literais e suas negações (acima) são
+  tudo; nada de glob `git*`/`gh*`, nada de configuração copy-paste.
+  A semântica é a documentada do V2 — lista ordenada, vence a
+  última entrada que casa, regras do agente se somam às globais —
+  em https://opencode.ai/v2/docs/permissions e na página de
+  migração https://opencode.ai/v2/docs/migrate-v1. Este runbook
+  prescreve apenas os comandos elegíveis, como escopo conceitual.
 
 ## Configuração manual futura do host — OpenCode
 
 Futura, opcional, manual e só sua: nada aqui edita configurações
-globais, nenhum agente as edita por você, e o instalador segue
-compondo `shell: ask` (ver
+globais, nenhum agente as edita por você, e o instalador compõe a
+base `ask` com o allowlist estreito descrito acima (ver
 [docs/opencode-global-install.md](opencode-global-install.md)).
 
 - **Estado instalado hoje:** o maestro composto pelo instalador
-  carrega `shell: ask` — cada chamada passa pelo gate de permissão
-  do runtime; um prompt sobe onde nenhuma aprovação persistida
-  reconhecida pelo host cobre a chamada, e nenhuma aprovação é
-  presumida.
+  carrega a base `shell: ask` com os oito padrões literais e as
+  negações de formas perigosas descritos acima. Cada chamada fora
+  desses padrões passa pelo gate de permissão do runtime; um prompt
+  sobe onde nenhuma permissão efetiva cobre a chamada, e nenhuma
+  aprovação é presumida. Um maestro instalado por uma versão
+  anterior do kit mantém os bytes antigos até a reinstalação
+  explícita — a sessão em execução não muda sozinha.
 - **O que a documentação oficial localiza**
-  (https://opencode.ai/docs/permissions): responder a um prompt com
-  "Allow always" salva um padrão **proposto pela ferramenta**, com
-  **escopo de projeto**, e isso não sobrescreve regras `deny`.
+  (https://opencode.ai/v2/docs/permissions e a página de migração
+  https://opencode.ai/v2/docs/migrate-v1): a lista de permissões é
+  ordenada e vence a última entrada que casa; as regras do agente
+  se somam às globais; um recurso terminando em ` *` casa também o
+  comando puro; e uma entrada `deny` não é sobrescrita por uma
+  aprovação "Allow always" salva.
 - **O que a documentação NÃO localiza:** a precedência entre um
-  padrão `allow` salvo e a entrada `ask` do agente. Nada é afirmado
-  aqui — nem que o allow salvo sobrescreve o ask, nem que o ask
-  bloqueia o allow. Nenhum comportamento é prometido antes de
-  observação.
-- **A ordem de um allowlist global contra as regras do agente segue
-  uma preocupação em aberto:** não afirme que um `allow` de
-  configuração global sobrescreve o `ask` do shell do agente.
+  padrão `allow` salvo pelo "Allow always" e uma entrada `ask` do
+  agente (o `deny` bloqueando aprovações salvas está documentado; o
+  `ask`, não). Nada é afirmado aqui — nenhum comportamento é
+  prometido antes de observação.
+- **Ordem contra um allowlist global — agora documentada:** no V2 as
+  regras do agente se somam às globais e vence a última entrada que
+  casa, então um `allow` global de mesmo padrão não sobrepõe o
+  `ask` do agente. Onde o resultado efetivo continuar pedindo,
+  pede-se — nada de bypass.
 - **Teste seguro proposto — você executa; o fluxo não testa por conta
   própria:** no projeto em questão, peça ao maestro duas leituras
-  read-only `git status --short`. Na primeira, observe o prompt e —
-  se você escolher "Allow always" — inspecione o padrão salvo e onde
-  ele foi salvo (escopo de projeto), conferindo que ele é estrito
-  antes de aceitá-lo. Na segunda, observe o comportamento com o padrão
-  salvo presente. Registre o observado.
+  read-only `git status --short` (com o allowlist gerado presente,
+  essas leituras podem correr sem prompt — o observado é o que
+  vale). Na primeira, observe o prompt e — se você escolher "Allow
+  always" — inspecione o padrão salvo e onde ele foi salvo,
+  conferindo que ele é estrito antes de aceitá-lo. Na segunda,
+  observe o comportamento com o padrão salvo presente. Registre o
+  observado.
 - **Sem probe de push/PR:** o teste acima é read-only; nada de
   `git push` nem `gh pr create` durante o teste.
 - **Escolhas manuais só entram nesta documentação com evidência
@@ -275,9 +307,12 @@ e nada aqui instrui um agente a editá-la por você.
 
 Este runbook **não promete ausência de prompts** em nenhum host:
 
-- no OpenCode, a precedência entre um allow salvo e o `ask` do agente
-  não foi localizada na documentação oficial — nada é afirmado;
-- no Claude Code, qualquer regra `ask` que bata continua pedindo
+- no OpenCode, a precedência documentada é a lista ordenada em que
+  vence a última entrada que casa; o que não foi localizado na
+  documentação oficial é a precedência entre um "Allow always"
+  salvo e uma entrada `ask` do agente — nada é afirmado sobre essa;
+- no Claude Code, a precedência documentada é `deny` > `ask` >
+  `allow`: qualquer regra `ask` que bata continua pedindo
   aprovação, e as settings efetivas precisam ser inspecionadas antes
   de qualquer afirmação.
 

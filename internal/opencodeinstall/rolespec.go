@@ -8,20 +8,16 @@
 //   - The kit is re-validated (agentkit/internal/kit) before anything else.
 //   - The installer composes a FIXED mapping: seven roles (maestro,
 //     ranger, designer, builder, researcher, scout, validator) and
-//     eighteen starter skills
-//     (context-task, competitive-brief, metrics-review,
-//     product-brainstorming, roadmap-update, sprint-planning,
-//     stakeholder-update, synthesize-research, write-spec, commit-pr,
+//     ten starter skills
+//     (context-task, commit-pr,
 //     react, python, go, web-research, docs-research, papers-research,
 //     project-docs, no-ai-slop). A role that grants a skill outside
 //     its mapped set fails the install instead of silently dropping
-//     or granting it. The eight product-management skills
-//     (competitive-brief through write-spec) plus commit-pr, the
-//     task-scoped Git and pull-request workflow skill, are granted to
-//     the maestro alone — the product-management skills for the
-//     tasks a user's request may name, their outputs staying drafts,
-//     and commit-pr only for the task whose branch, commit, or pull
-//     request the user explicitly requests. project-docs is
+//     or granting it. commit-pr, the
+//     task-scoped Git and pull-request workflow skill, is granted to
+//     the maestro alone — applied only for the task whose branch,
+//     commit, or pull request the user explicitly requests.
+//     project-docs is
 //     copied as a starter
 //     skill only: no fixed role grants it and it is never preloaded;
 //     the user opts in by invoking it by name in a session. no-ai-slop,
@@ -74,16 +70,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Fixed role IDs: this installer composes exactly these seven kit roles
-// into OpenCode global agents. Any other file in the kit's roles/ is
-// ignored. researcher is an independent global agent (primary mode): its
-// shell grant is always `ask` in the generated permissions (read-only
-// investigation), it may ask the user questions, and it grants the three
-// research skills; it is deliberately NOT in maestro's subagent allowlist.
-// scout is a maestro child (subagent mode): web access with an
-// approval-gated shell and zero skills. validator is a maestro child
-// (subagent mode): an approval-gated shell and zero skills, no web —
-// the post-implementation verification delegate.
 const (
 	RoleMaestro    = "maestro"
 	RoleRanger     = "ranger"
@@ -94,19 +80,6 @@ const (
 	RoleValidator  = "validator"
 )
 
-// Starter skills this installer copies into the global skills directory.
-// The kit's go skill backs the named Go/backend profile; the unknown
-// profile stays role-only — no stack skill is ever granted automatically.
-// The three research skills back the independent global researcher.
-// project-docs backs no role: it is copied for the user's own opt-in
-// use, granted to no fixed role and never preloaded. no-ai-slop, the
-// upstream writing skill, backs the builder alone: granted in the
-// builder's skill allowlist beside the stack skills, for the writing
-// tasks a task spec may name, and never preloaded for anyone. The
-// eight product-management skills plus commit-pr — the task-scoped
-// Git and pull-request workflow skill, applied only on the user's
-// explicit branch/commit/PR request — are granted to the maestro and
-// defined in the const blocks immediately below.
 const (
 	SkillContextTask    = "context-task"
 	SkillCommitPR       = "commit-pr"
@@ -120,57 +93,23 @@ const (
 	SkillNoAISlop       = "no-ai-slop"
 )
 
-// The eight product-management skills, adapted from the upstream
-// anthropics/knowledge-work-plugins product-management plugin
-// (Apache-2.0, pinned at commit
-// f25a35d97b8f776bae5361a19172c4d23b7694d6). They are granted to the
-// maestro alone: per-task working tools for the product-management
-// tasks a user's request may name, whose outputs stay drafts.
-const (
-	SkillCompetitiveBrief     = "competitive-brief"
-	SkillMetricsReview        = "metrics-review"
-	SkillProductBrainstorming = "product-brainstorming"
-	SkillRoadmapUpdate        = "roadmap-update"
-	SkillSprintPlanning       = "sprint-planning"
-	SkillStakeholderUpdate    = "stakeholder-update"
-	SkillSynthesizeResearch   = "synthesize-research"
-	SkillWriteSpec            = "write-spec"
-)
-
-// OpenCode V2 agent modes this installer emits in agent frontmatter.
 const (
 	ModePrimary  = "primary"
 	ModeSubagent = "subagent"
 )
 
-// roleSpec is one fixed row of the role→agent mapping.
 type roleSpec struct {
 	id string
-	// mode is the OpenCode V2 agent mode emitted in frontmatter.
+
 	mode string
-	// grantedSkills are the skill IDs the installer allows in the agent's
-	// `skill` permission. Grants are fixed here, not derived from role
-	// frontmatter.
+
 	grantedSkills []string
-	// allowedRoleSkills is the closed set of skills the role frontmatter may
-	// reference. A role listing anything else fails the install loudly
-	// instead of being silently dropped or granted.
+
 	allowedRoleSkills []string
 }
 
-// fixedRoles is the closed role mapping. Order is the install order.
-// maestro carries context-task plus the eight product-management
-// skills — per-task working tools whose outputs stay drafts — and
-// commit-pr, the task-scoped Git/PR workflow skill, applied only on
-// the user's explicit branch/commit/PR request;
-// researcher is the independent global agent (primary mode) granting the
-// three research skills; builder is the implementing child, granting the
-// stack skills for the named profiles plus no-ai-slop, the writing
-// skill, for the writing tasks a task spec may name; scout and
-// validator are zero-skill maestro children — scout the read+web
-// researcher, validator the shell-only verification delegate.
 var fixedRoles = []roleSpec{
-	{id: RoleMaestro, mode: ModePrimary, grantedSkills: []string{SkillContextTask, SkillCompetitiveBrief, SkillMetricsReview, SkillProductBrainstorming, SkillRoadmapUpdate, SkillSprintPlanning, SkillStakeholderUpdate, SkillSynthesizeResearch, SkillWriteSpec, SkillCommitPR}, allowedRoleSkills: []string{SkillContextTask, SkillCompetitiveBrief, SkillMetricsReview, SkillProductBrainstorming, SkillRoadmapUpdate, SkillSprintPlanning, SkillStakeholderUpdate, SkillSynthesizeResearch, SkillWriteSpec, SkillCommitPR}},
+	{id: RoleMaestro, mode: ModePrimary, grantedSkills: []string{SkillContextTask, SkillCommitPR}, allowedRoleSkills: []string{SkillContextTask, SkillCommitPR}},
 	{id: RoleRanger, mode: ModeSubagent},
 	{id: RoleDesigner, mode: ModeSubagent},
 	{id: RoleBuilder, mode: ModeSubagent, grantedSkills: []string{SkillReact, SkillPython, SkillGo, SkillNoAISlop}, allowedRoleSkills: []string{SkillReact, SkillPython, SkillGo, SkillNoAISlop}},
@@ -179,16 +118,7 @@ var fixedRoles = []roleSpec{
 	{id: RoleValidator, mode: ModeSubagent},
 }
 
-// starterSkills is the closed set of kit skills copied into the global
-// skills directory. Order is the install order. The eight
-// product-management skills follow context-task, granted to the
-// maestro alone through fixedRoles above, with commit-pr after them —
-// the task-scoped Git/PR workflow skill, granted to the maestro alone
-// the same way. project-docs and no-ai-slop close the set:
-// project-docs is copied for the user's own opt-in use, granted to no
-// role, while no-ai-slop is granted to the builder alone through
-// fixedRoles above and otherwise stays the user's own opt-in use.
-var starterSkills = []string{SkillContextTask, SkillCompetitiveBrief, SkillMetricsReview, SkillProductBrainstorming, SkillRoadmapUpdate, SkillSprintPlanning, SkillStakeholderUpdate, SkillSynthesizeResearch, SkillWriteSpec, SkillCommitPR, SkillReact, SkillPython, SkillGo, SkillWebResearch, SkillDocsResearch, SkillPapersResearch, SkillProjectDocs, SkillNoAISlop}
+var starterSkills = []string{SkillContextTask, SkillCommitPR, SkillReact, SkillPython, SkillGo, SkillWebResearch, SkillDocsResearch, SkillPapersResearch, SkillProjectDocs, SkillNoAISlop}
 
 // The frozen legacy researcher snapshot. The kit's researcher role changed
 // semantics: it used to be a maestro-spawned subagent — composed from the
@@ -200,14 +130,8 @@ var starterSkills = []string{SkillContextTask, SkillCompetitiveBrief, SkillMetri
 // edited file can satisfy. Anything else fails the run closed: an
 // ambiguous researcher file is never semantically replaced.
 const (
-	// legacyResearcherDescription is the former role's frontmatter
-	// description, reused verbatim by the old composition.
 	legacyResearcherDescription = `Optional read-only internal and external source research on an identified uncertainty maestro names; returns cited findings and remaining uncertainty — never decisions, ownership, or verification.`
 
-	// legacyResearcherBody is the former role's markdown body, verbatim.
-	// The two concatenation points preserve its backticked "edit" and
-	// "shell" references inside Go raw literals. It must stay byte-stable:
-	// it is half of the migration fingerprint.
 	legacyResearcherBody = `# Researcher
 
 You research sources. Maestro triggers you — optionally, before or
@@ -316,11 +240,6 @@ func legacyResearcherRules() []permRule {
 	}
 }
 
-// legacyResearcherMarkdown recomposes the exact agent file the previous
-// installer version wrote for the former subagent researcher, for one
-// model choice. Byte-identity with an existing global researcher file
-// under that file's own model line is the migration fingerprint: the
-// model is the only variable, everything else is frozen.
 func legacyResearcherMarkdown(model string) (string, error) {
 	role := &roleDoc{
 		Path:        "roles/" + RoleResearcher + ".md",
@@ -331,10 +250,6 @@ func legacyResearcherMarkdown(model string) (string, error) {
 	return agentMarkdownRules(role, ModeSubagent, legacyResearcherRules(), model)
 }
 
-// roleFrontmatter is the frontmatter schema of roles/*.md. It mirrors the
-// kit package's schema (agentkit/internal/kit), which has already validated
-// the file before this package loads it; the local copy keeps this package
-// self-contained and its decoding strict.
 type roleFrontmatter struct {
 	Name         string   `yaml:"name"`
 	Description  string   `yaml:"description"`
@@ -343,25 +258,18 @@ type roleFrontmatter struct {
 	Skills       []string `yaml:"skills"`
 }
 
-// roleDoc is one of the fixed roles with everything the installer needs
-// from its kit file.
 type roleDoc struct {
-	// Path is the file path relative to the kit root, e.g. roles/maestro.md.
 	Path string
-	// ID is the fixed role ID the file must declare.
+
 	ID string
-	// Description is the role frontmatter description, reused verbatim as
-	// the OpenCode agent description.
+
 	Description string
-	// Skills are the role frontmatter skill references.
+
 	Skills []string
-	// Body is the role markdown body after the frontmatter block.
+
 	Body string
 }
 
-// splitFrontmatter splits a markdown file into its YAML frontmatter block
-// and body. The file must start with a "---" line and close the block with
-// another "---" line on its own. This mirrors the kit package's rules.
 func splitFrontmatter(content string) (front string, body string, err error) {
 	normalized := strings.ReplaceAll(content, "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
@@ -381,9 +289,6 @@ func splitFrontmatter(content string) (front string, body string, err error) {
 	return "", "", errors.New("unterminated frontmatter: missing closing --- line")
 }
 
-// decodeStrict decodes YAML into out, rejecting unknown fields so a role
-// file that has grown fields this installer does not know about fails
-// loudly instead of being half-read.
 func decodeStrict(data []byte, out any) error {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return errors.New("empty YAML document")
@@ -399,11 +304,6 @@ func decodeStrict(data []byte, out any) error {
 	return nil
 }
 
-// loadRole reads and validates the kit's roles/<id>.md for one fixed role.
-// The kit has already passed kit.Validate; this re-checks the parts the
-// installer depends on (name match, non-empty description and body, and
-// that every skill the role grants is inside the installer's mapping for
-// that role).
 func loadRole(root string, spec roleSpec) (*roleDoc, error) {
 	rel := "roles/" + spec.id + ".md"
 	data, err := os.ReadFile(filepath.Join(root, rel))
@@ -444,32 +344,15 @@ func loadRole(root string, spec roleSpec) (*roleDoc, error) {
 	}, nil
 }
 
-// skillFile is one file of a starter skill directory.
 type skillFile struct {
-	// Rel is the path relative to the skill directory, e.g. SKILL.md or
-	// references/glossary.md for a file in a nested subdirectory.
 	Rel string
-	// Mode is the source file's permission bits, preserved on copy.
+
 	Mode os.FileMode
 }
 
-// skillFiles lists every regular file under root/skills/<id>, relative to
-// that directory — including files inside real nested subdirectories, the
-// shape user-supplied skills such as project-docs legitimately have (a
-// references/ tree). The skill directory itself must be a real directory,
-// never a symbolic link, and every entry under it must likewise be a real
-// directory or a regular file: symbolic links and other non-regular
-// entries are refused so the copy can never read or write through a link.
-// filepath.WalkDir never follows symbolic links and the root is verified
-// real first, so every listed path is a descendant of the skill directory
-// and the enumeration cannot traverse outside it. SKILL.md is required
-// exactly at the root of the skill directory; a SKILL.md that exists only
-// nested deeper does not satisfy the requirement.
 func skillFiles(root, id string) ([]skillFile, error) {
 	dir := filepath.Join(root, "skills", id)
-	// The skill directory itself must be a real directory: a symbolic
-	// link or any other entry is refused before anything under it is
-	// read, so the enumeration can never walk through the link.
+
 	info, err := os.Lstat(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -490,10 +373,7 @@ func skillFiles(root, id string) ([]skillFile, error) {
 			return err
 		}
 		if path == dir {
-			// The root was verified a real directory above; a link
-			// swapped in after that check still fails closed here —
-			// WalkDir never follows it, no nested file is found, and
-			// the SKILL.md requirement below refuses the run.
+
 			return nil
 		}
 		info, err := entry.Info()
@@ -504,8 +384,7 @@ func skillFiles(root, id string) ([]skillFile, error) {
 			return fmt.Errorf("skills/%s: %q is a symbolic link; refusing", id, path)
 		}
 		if info.IsDir() {
-			// A real nested directory is allowed; the regular files
-			// inside it are listed relative to the skill directory.
+
 			return nil
 		}
 		if !info.Mode().IsRegular() {
@@ -531,7 +410,6 @@ func skillFiles(root, id string) ([]skillFile, error) {
 	return files, nil
 }
 
-// fixedRoleIDs returns the fixed role IDs as a comma-separated list.
 func fixedRoleIDs() string {
 	ids := make([]string, 0, len(fixedRoles))
 	for _, spec := range fixedRoles {
@@ -540,12 +418,10 @@ func fixedRoleIDs() string {
 	return strings.Join(ids, ", ")
 }
 
-// starterSkillIDs returns the starter skill IDs as a comma-separated list.
 func starterSkillIDs() string {
 	return strings.Join(starterSkills, ", ")
 }
 
-// skillListOrNone renders a possibly-empty skill list for error messages.
 func skillListOrNone(skills []string) string {
 	if len(skills) == 0 {
 		return "no skills"
@@ -553,7 +429,6 @@ func skillListOrNone(skills []string) string {
 	return strings.Join(skills, ", ")
 }
 
-// contains reports whether list holds s.
 func contains(list []string, s string) bool {
 	for _, v := range list {
 		if v == s {

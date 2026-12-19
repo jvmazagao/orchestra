@@ -1,7 +1,7 @@
 // Package terminalui renders the kit's interactive prompts on top of
 // huh v2: the orchestra menu, the install/uninstall target choices,
-// the agent multiselect, the searchable model select, and the apply
-// and update confirms.
+// the agent multiselect, the searchable model select, the starter-
+// skills multiselect, and the apply and update confirms.
 //
 // The package is a thin, honest wrapper. Every prompt renders through
 // injected io seams (os.Stdin and os.Stdout by default) so the CLI
@@ -28,12 +28,8 @@ import (
 	"charm.land/huh/v2"
 )
 
-// ErrCancelled reports the user aborted the interactive flow — a
-// ctrl-c or escape at any prompt — before anything was submitted.
-// The CLI maps it to a clean cancellation: exit 0, nothing written.
 var ErrCancelled = errors.New("cancelled")
 
-// Menu choices.
 const (
 	MenuInstall   = "install"
 	MenuModels    = "models"
@@ -42,49 +38,33 @@ const (
 	MenuExit      = "exit"
 )
 
-// Install environments.
 const (
 	EnvOpenCode = "opencode"
 	EnvClaude   = "claude"
 )
 
-// Uninstall targets.
 const (
 	TargetOpenCode = "opencode"
 	TargetClaude   = "claude"
 	TargetCLI      = "cli"
 )
 
-// UI carries the I/O seams every prompt renders through.
 type UI struct {
-	// In is where the prompts read key input.
 	In io.Reader
-	// Out is where the prompts render.
+
 	Out io.Writer
-	// run executes one constructed form. Production leaves it nil and
-	// runForm uses the form's real Run; same-package tests inject a
-	// fake so no test ever drives a real TUI loop. It is per-UI state,
-	// never a package global, and deliberately unexported.
+
 	run func(*huh.Form) error
 }
 
-// New builds a UI over the process's real terminal.
 func New() *UI {
 	return &UI{In: os.Stdin, Out: os.Stdout}
 }
 
-// Print writes plain text to the UI output — the review lines the
-// caller renders before an apply or update confirm.
 func (u *UI) Print(text string) {
 	fmt.Fprint(u.Out, text)
 }
 
-// runForm runs one huh form group. TERM=dumb is refused explicitly
-// before anything renders — accessible mode is never implicitly
-// enabled, and the refusal always fires before the runner seam is
-// reached. The constructed form executes through that seam — the
-// form's real Run in production, the injected fake in tests — and
-// huh's user-aborted error maps to ErrCancelled.
 func (u *UI) runForm(fields ...huh.Field) error {
 	if os.Getenv("TERM") == "dumb" {
 		return errors.New("the terminal reports TERM=dumb, so the interactive prompts refuse to run rather than render half-working output; use the non-interactive command forms instead (orchestra install, orchestra models, orchestra uninstall, orchestra update)")
@@ -117,10 +97,6 @@ func menuOptions() []optionPair {
 	}
 }
 
-// SelectMenu asks the top-level question. The menu carries exactly
-// the flows with an interactive form — validate and plugin have
-// none, and their non-interactive commands are the documented way to
-// run them.
 func (u *UI) SelectMenu() (string, error) {
 	choice := ""
 	pairs := menuOptions()
@@ -136,7 +112,6 @@ func (u *UI) SelectMenu() (string, error) {
 	return choice, err
 }
 
-// SelectInstallEnv asks which harness an install targets.
 func (u *UI) SelectInstallEnv() (string, error) {
 	env := ""
 	err := u.runForm(huh.NewSelect[string]().
@@ -150,7 +125,6 @@ func (u *UI) SelectInstallEnv() (string, error) {
 	return env, err
 }
 
-// SelectUninstallTarget asks what an uninstall removes.
 func (u *UI) SelectUninstallTarget() (string, error) {
 	target := ""
 	err := u.runForm(huh.NewSelect[string]().
@@ -165,10 +139,6 @@ func (u *UI) SelectUninstallTarget() (string, error) {
 	return target, err
 }
 
-// SelectAgents asks which agent IDs to act on. Nothing is
-// preselected; the returned IDs preserve the caller's order. The
-// caller decides what an empty selection means — for an install it
-// asks again or treats it as a refusal, never as "all".
 func (u *UI) SelectAgents(title string, ids []string) ([]string, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -187,27 +157,17 @@ func (u *UI) SelectAgents(title string, ids []string) ([]string, error) {
 	return chosen, err
 }
 
-// ModelChoice is one listed model the catalog offers.
 type ModelChoice struct {
-	// ID is the model identifier submitted.
 	ID string
-	// Label is the line the select shows.
+
 	Label string
 }
 
-// optionPair is one rendered choice: the label shown and the value
-// submitted.
 type optionPair struct {
 	Label string
 	Value string
 }
 
-// modelOptions builds one model select's option list: the explicit
-// keep-current choice first when the agent already carries a model,
-// then every listed model in catalog order. The keep option's value
-// IS the current model, so a submitted "keep" needs no second
-// translation; a catalog entry equal to the current model simply
-// appears twice with the same value, which is harmless.
 func modelOptions(agentID, currentModel string, models []ModelChoice) []optionPair {
 	var out []optionPair
 	if currentModel != "" {
@@ -222,9 +182,6 @@ func modelOptions(agentID, currentModel string, models []ModelChoice) []optionPa
 	return out
 }
 
-// SelectModel asks for one agent's model. The select carries huh's
-// built-in "/" filtering for long catalogs; an empty option list
-// fails loudly rather than rendering a prompt with nothing to pick.
 func (u *UI) SelectModel(agentID, currentModel string, models []ModelChoice) (string, error) {
 	pairs := modelOptions(agentID, currentModel, models)
 	if len(pairs) == 0 {
@@ -243,8 +200,46 @@ func (u *UI) SelectModel(agentID, currentModel string, models []ModelChoice) (st
 	return choice, err
 }
 
-// ConfirmApply asks the final question after the caller has printed
-// the review lines: apply exactly what was reviewed, or cancel.
+// Toggle is one selectable row of the skills prompt: the label shown
+// and the value submitted when the row is on — a starter skill id for
+// an individual skill, or one atomic group's key when a caller folds
+// a whole group into a single row. This package stays generic over
+// strings: which ids exist, how rows are labeled, and what a group's
+// key expands to belong to the caller.
+type Toggle struct {
+	Label string
+
+	Value string
+}
+
+func toggleOptions(toggles []Toggle) []optionPair {
+	out := make([]optionPair, 0, len(toggles))
+	for _, t := range toggles {
+		out = append(out, optionPair{Label: t.Label, Value: t.Value})
+	}
+	return out
+}
+
+func (u *UI) SelectSkills(requiredLine string, toggles []Toggle, current []string) ([]string, error) {
+	u.Print(requiredLine)
+	chosen := append([]string(nil), current...)
+	if len(toggles) == 0 {
+		return chosen, nil
+	}
+	pairs := toggleOptions(toggles)
+	options := make([]huh.Option[string], 0, len(pairs))
+	for _, p := range pairs {
+		options = append(options, huh.NewOption(p.Label, p.Value))
+	}
+	err := u.runForm(huh.NewMultiSelect[string]().
+		Title("Optional starter skills — space to toggle, / to search").
+		Options(options...).
+		Value(&chosen).
+		Height(20).
+		Filterable(true))
+	return chosen, err
+}
+
 func (u *UI) ConfirmApply() (bool, error) {
 	apply := false
 	err := u.runForm(huh.NewConfirm().
@@ -255,8 +250,6 @@ func (u *UI) ConfirmApply() (bool, error) {
 	return apply, err
 }
 
-// ConfirmUpdate asks the one network question after the caller has
-// printed the update summary.
 func (u *UI) ConfirmUpdate() (bool, error) {
 	confirm := false
 	err := u.runForm(huh.NewConfirm().

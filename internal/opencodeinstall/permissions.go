@@ -3,22 +3,19 @@ package opencodeinstall
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
 
-// Permission values used in generated agent frontmatter.
 const (
 	permAllow = "allow"
 	permAsk   = "ask"
 	permDeny  = "deny"
 )
 
-// actionIDs is the closed set of OpenCode V2 action IDs this installer emits
-// policies for. Every generated permissions block lists all of them plus the
-// broad base "*" rule, which covers any action outside this list, so no
-// role can accidentally receive an unlisted capability.
 var actionIDs = []string{
 	"read",
 	"glob",
@@ -34,20 +31,15 @@ var actionIDs = []string{
 	"external_directory",
 }
 
-// permRule is one ordered entry of a permissions block: either a flat
-// value (allow/ask/deny) or a nested pattern mapping.
 type permRule struct {
 	key   string
-	value any // string or []permRule
+	value any
 }
 
-// baseDeny is the broad base rule every agent starts from.
 func baseDeny() permRule {
 	return permRule{key: "*", value: permDeny}
 }
 
-// readRules grants reading with the .env posture preserved: .env and .env.*
-// require approval, .env.example stays readable.
 func readRules() []permRule {
 	return []permRule{
 		{key: "*", value: permAllow},
@@ -57,7 +49,6 @@ func readRules() []permRule {
 	}
 }
 
-// allowlistRules denies everything and then allows exactly the listed IDs.
 func allowlistRules(ids []string) []permRule {
 	rules := []permRule{{key: "*", value: permDeny}}
 	for _, id := range ids {
@@ -66,60 +57,152 @@ func allowlistRules(ids []string) []permRule {
 	return rules
 }
 
-// permissionsFor builds the fixed permission policy for one role.
-//
-// Every agent starts from a broad base deny and receives only the narrow
-// allowances of its spec:
-//
-//   - maestro (primary): read/glob/grep allow (.env ask), shell ask,
-//     question allow, todowrite allow; context-task, the eight
-//     product-management skills, and commit-pr granted; subagent
-//     allowlist ranger/designer/builder/scout/validator —
-//     researcher is deliberately NOT listed, because it is an
-//     independent global agent, not a maestro child.
-//   - ranger, designer (subagents): read/glob/grep allow (.env ask);
-//     no edit, no shell, no skills, no delegation, no web.
-//   - builder (subagent): read/glob/grep allow (.env ask), edit ask,
-//     shell ask — an approval-gated, filesystem-only shell inside the
-//     ownership maestro confirmed, never verification; skills
-//     limited to react/python/go/no-ai-slop — the named stack
-//     profiles plus the writing skill, granted for the writing
-//     tasks a task spec names (the unknown profile stays role-only
-//     for stack skills; the writing skill is not a stack skill).
-//   - researcher (primary, independent global): read/glob/grep allow
-//     (.env ask), webfetch/websearch allow, shell ask (read-only
-//     investigation per its role), question allow, skills limited to
-//     web-research/docs-research/papers-research; edit ask — the
-//     research-paper workflow's own file writes, the interim draft
-//     and the final paper; delegation denied; external_directory
-//     ask, because the workflow keeps its interim draft outside the
-//     working directory. Both asks are runtime permission gates the
-//     harness prompts on, not extra conversational questions the
-//     role adds: the role text pre-approves the draft workflow
-//     itself — create the uniquely named draft before researching,
-//     update it after every pass, no additional conversational
-//     question per draft access — while every such access still
-//     passes through these ask gates normally, never bypassing one.
-//   - scout (subagent, maestro child): read/glob/grep allow (.env ask),
-//     webfetch/websearch allow, shell ask; no edit, no skills, no
-//     delegation, no question.
-//   - validator (subagent, maestro child): read/glob/grep allow
-//     (.env ask), shell ask — the post-implementation verification
-//     delegate; no edit, no web, no skills, no delegation, no
-//     question.
-//
-// webfetch/websearch are denied for every role other than researcher
-// and scout. external_directory is denied for every role except the
-// researcher, whose research-paper workflow keeps its interim draft
-// outside the working directory; the researcher's external_directory
-// is ask, so every outside-directory access passes through that
-// runtime gate — the role text pre-approves its own draft workflow
-// conversationally and never widens or bypasses the gate.
-// todowrite
-// is allowed only for maestro and denied for every other role:
-// upstream v2.5.0 registers the todowrite tool only under its
-// experimental.todo flag, which is separately required and never set
-// by this installer.
+// maestroShellAllowedCommands is the narrow, ordered command list the
+// maestro's shell rules set to allow after the broad ask base. It
+// exists for the task-scoped Git and pull-request flow (the commit-pr
+// skill, applied only on the user's explicit request): each pattern
+// ends in " *", which per OpenCode V2's documented matching also
+// covers the bare command before the wildcard. The list is
+// deliberately literal and narrow — no "git *" or "gh *" wildcard —
+// and it is a static convenience only: broader than any single task's
+// authorization, never task enforcement, never a guarantee the host
+// skips its prompt, and never complete argument validation. The base
+// ask still gates every other command.
+var maestroShellAllowedCommands = []string{
+	"git status *",
+	"git diff *",
+	"git log *",
+	"git switch -c *",
+	"git add *",
+	"git commit *",
+	"git push *",
+	"gh pr create *",
+}
+
+// maestroShellDeniedCommands denies the obvious dangerous forms of
+// the allowed commands, emitted after the allows so the last
+// matching entry wins. This is NOT complete argument validation: the
+// patterns are prefix-shaped, so a flag reordered past other arguments
+// (a trailing "--force", say) is not caught by them — the role
+// text's Never list, the task's authorization, and the operator's
+// rules remain the real boundary. Branch deletion, reset, clean, and
+// every other unlisted command stay on the broad ask base,
+// behaviorally prohibited where the role text says so.
+var maestroShellDeniedCommands = []string{
+	"git push --force *",
+	"git push --force-with-lease *",
+	"git push -f *",
+	"git push --mirror *",
+	"git push --delete *",
+	"git push --no-verify *",
+	"git commit --amend *",
+	"git commit --no-verify *",
+}
+
+func maestroShellRules() []permRule {
+	rules := []permRule{{key: "*", value: permAsk}}
+	for _, cmd := range maestroShellAllowedCommands {
+		rules = append(rules, permRule{key: cmd, value: permAllow})
+	}
+	for _, cmd := range maestroShellDeniedCommands {
+		rules = append(rules, permRule{key: cmd, value: permDeny})
+	}
+	return rules
+}
+
+// builderTempDirCandidates lists the candidate global temporary
+// directories for the builder's narrow outside-the-project exception,
+// in a fixed order for deterministic output: the conventional shared
+// "/tmp", then the canonical temporary directory the host reports
+// through os.TempDir (already expanded by the runtime — never the
+// literal "$TMPDIR" string, which would never match a real path).
+func builderTempDirCandidates() []string {
+	return []string{"/tmp", os.TempDir()}
+}
+
+// canonicalTempDirs canonicalizes candidate directories, best
+// effort: filepath.Abs and Clean, then filepath.EvalSymlinks where it
+// succeeds (on macOS this resolves "/tmp" to "/private/tmp"); a
+// candidate that cannot be resolved is kept in its cleaned absolute
+// form rather than dropped. Duplicates collapse in first-seen order,
+// and the root directory is never included — there is no "/" fallback.
+func canonicalTempDirs(candidates ...string) []string {
+	var dirs []string
+	seen := make(map[string]bool)
+	for _, candidate := range candidates {
+		if candidate == "" {
+			continue
+		}
+		dir, err := filepath.Abs(candidate)
+		if err != nil {
+			continue
+		}
+		dir = filepath.Clean(dir)
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = filepath.Clean(resolved)
+		}
+		if dir == string(filepath.Separator) {
+			continue
+		}
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		dirs = append(dirs, dir)
+	}
+	return dirs
+}
+
+// tempDirAllowKeys returns the "/*"-boundary resource patterns for the
+// canonical global temporary directories, in the same deterministic
+// order. Only paths under those directories match a key — the bare
+// directory does not.
+func tempDirAllowKeys() []string {
+	keys := make([]string, 0, 2)
+	for _, dir := range canonicalTempDirs(builderTempDirCandidates()...) {
+		keys = append(keys, filepath.ToSlash(dir)+"/*")
+	}
+	return keys
+}
+
+// builderExternalDirRules is the builder's narrow
+// outside-the-project exception: a broad deny first, then allow
+// entries for exactly the canonical global temporary directories the
+// host offers. The allows cover only the user-requested output the
+// task names under those directories; every other path outside the
+// working directory stays denied — there is no all-external wildcard
+// allow. The rule is a permission to save a file there through file
+// tools, not a write-only sandbox and not authority over the
+// directory: execution and deletion are separate permissions this
+// list never grants, and unrelated files there stay off-limits.
+func builderExternalDirRules() []permRule {
+	rules := []permRule{{key: "*", value: permDeny}}
+	for _, key := range tempDirAllowKeys() {
+		rules = append(rules, permRule{key: key, value: permAllow})
+	}
+	return rules
+}
+
+// builderEditRules keeps the builder's broad approval-gated edit and
+// adds the same narrow temporary-directory allows, then — after
+// those, because the last matching entry wins — re-states the .env
+// posture: V2's "*" matches "/", so an absolute path under a
+// temporary directory still matches the "*.env" patterns, keeping
+// .env files approval-gated (and .env.example plain allowed)
+// everywhere, temporary directories included.
+func builderEditRules() []permRule {
+	rules := []permRule{{key: "*", value: permAsk}}
+	for _, key := range tempDirAllowKeys() {
+		rules = append(rules, permRule{key: key, value: permAllow})
+	}
+	rules = append(rules,
+		permRule{key: "*.env", value: permAsk},
+		permRule{key: "*.env.*", value: permAsk},
+		permRule{key: "*.env.example", value: permAllow},
+	)
+	return rules
+}
+
 func permissionsFor(spec roleSpec) []permRule {
 	maestro := spec.id == RoleMaestro
 	builder := spec.id == RoleBuilder
@@ -128,20 +211,23 @@ func permissionsFor(spec roleSpec) []permRule {
 	validator := spec.id == RoleValidator
 
 	editRule := permRule{key: "edit", value: permDeny}
-	if builder || researcher {
-		// builder edits the files its task owns; the researcher
-		// writes only its own research artifacts — the interim
-		// draft and the final research paper. Either way the ask
-		// is a runtime permission gate every write passes through,
-		// not an extra conversational question: the researcher's
-		// role text pre-approves the draft workflow itself (no
-		// additional conversational question per draft access)
-		// while still obeying this gate normally.
+	if builder {
+		editRule = permRule{key: "edit", value: builderEditRules()}
+	} else if researcher {
+
 		editRule = permRule{key: "edit", value: []permRule{{key: "*", value: permAsk}}}
 	}
 
-	shell := permDeny
-	if maestro || builder || researcher || scout || validator {
+	var shell any = permDeny
+	if maestro {
+		// The maestro's shell keeps a broad ask base with a narrow,
+		// static Git/PR allowlist on top and deny entries for its
+		// obvious dangerous forms — a convenience that never replaces
+		// the per-task authorization the role text demands, and never
+		// a guarantee the host skips its prompt; see
+		// maestroShellAllowedCommands. Every other command still asks.
+		shell = maestroShellRules()
+	} else if builder || researcher || scout || validator {
 		// Every ask is a broad runtime gate, not a per-command
 		// sandbox: what the shell may do is the role text's
 		// discipline — the builder's is filesystem-only, each call
@@ -175,7 +261,7 @@ func permissionsFor(spec roleSpec) []permRule {
 		skillRule = permRule{key: "skill", value: allowlistRules(spec.grantedSkills)}
 	}
 
-	externalDir := permDeny
+	var externalDir any = permDeny
 	if researcher {
 		// The research-paper workflow keeps its interim draft at a
 		// temporary location outside the working directory. The ask
@@ -184,6 +270,13 @@ func permissionsFor(spec roleSpec) []permRule {
 		// itself and asks no additional conversational question per
 		// draft access, but it never bypasses this gate.
 		externalDir = permAsk
+	} else if builder {
+		// The builder's narrow exception: everything outside the
+		// working directory stays denied except the canonical global
+		// temporary directories, where exactly the user-requested
+		// output the task names may be saved through file tools. Not
+		// a write-only sandbox — see builderExternalDirRules.
+		externalDir = builderExternalDirRules()
 	}
 
 	rules := []permRule{baseDeny()}
@@ -204,27 +297,14 @@ func permissionsFor(spec roleSpec) []permRule {
 	return rules
 }
 
-// strScalar builds a YAML string scalar node.
 func strScalar(v string) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v}
 }
 
-// appendPair appends a key/value pair to a YAML mapping node. Node-based
-// emission preserves this exact order; Go maps would sort it away.
 func appendPair(m *yaml.Node, key string, val *yaml.Node) {
 	m.Content = append(m.Content, strScalar(key), val)
 }
 
-// permissionsListNode converts ordered permission rules into the OpenCode
-// V2 permissions node: an ORDERED LIST of {action, resource, effect}
-// entries — the only form V2 supports; a nested action→effect mapping is
-// not valid V2. The list order mirrors the ordered semantics of the V2
-// docs and this repository's own root-local maestro agent: the broad
-// default deny comes first and every carve-out follows it, because the
-// last matching rule wins. A flat rule becomes one broad entry
-// (resource "*"); a nested group becomes the action's broad rule (its
-// "*" child, stated first) followed by one entry per carved-out resource
-// pattern.
 func permissionsListNode(rules []permRule) *yaml.Node {
 	list := &yaml.Node{Kind: yaml.SequenceNode}
 	appendEntry := func(action, resource, effect string) {
@@ -242,28 +322,28 @@ func permissionsListNode(rules []permRule) *yaml.Node {
 			for _, nested := range value {
 				effect, ok := nested.value.(string)
 				if !ok {
-					// permRule values are only ever built by this file.
+
 					panic(fmt.Sprintf("opencodeinstall: unexpected permRule value %T", nested.value))
 				}
 				appendEntry(rule.key, nested.key, effect)
 			}
 		default:
-			// permRule values are only ever built by this file.
+
 			panic(fmt.Sprintf("opencodeinstall: unexpected permRule value %T", rule.value))
 		}
 	}
 	return list
 }
 
-// guardrailsText is appended to every generated agent body. It states the
-// enforcement relationship between the role text and the frontmatter
-// permissions. The kit's AGENTS.base.md is deliberately NOT composed into
-// the body: its verification section tells the agent to run Make targets,
-// which contradicts the roles that run no verification (the no-shell
-// ranger and designer, and the builder whose approval-gated shell is
-// filesystem-only and never verification); the role body plus these
-// guardrails carries the safe subset instead.
-const guardrailsText = `
+// legacyGuardrailsText is the "Boundaries enforced by this agent
+// file" section exactly as this kit shipped it before the builder's
+// narrow temporary-directory exception was composed into the live
+// text. It is frozen, not dead weight: the legacy researcher
+// snapshot (rolespec.go) composes through agentMarkdownRules, and
+// that snapshot must stay byte-stable so a global researcher file
+// written by an older kit is still recognized as the kit's own
+// former composition. Do not edit it; edit guardrailsText instead.
+const legacyGuardrailsText = `
 ---
 
 ## Boundaries enforced by this agent file
@@ -302,20 +382,81 @@ Where the role text above is more ambitious than these permissions, the
 permissions win.
 `
 
-// agentMarkdown composes one OpenCode agent markdown file: YAML frontmatter
-// with the fields description, mode, model, permissions — in that order,
-// and no neutral kit role fields (name, model_tier, capabilities, skills) —
-// followed by the role body and the guardrails. The model is an explicit
-// user choice; no default or inherited model is ever written.
+// guardrailsText is the current section appended to every composed
+// agent file. It drifts deliberately from the frozen
+// legacyGuardrailsText above: the external_directory bullet now
+// carries the builder's narrow temporary-directory exception beside
+// the researcher's ask, and a new bullet states what narrow allow
+// entries are and are not. The frozen half stays untouched so older
+// installs remain recognizable.
+const guardrailsText = `
+---
+
+## Boundaries enforced by this agent file
+
+The "permissions" block in this file's frontmatter is the technical
+enforcement of the role above. Treat every rule as binding:
+
+- "deny" rules are hard boundaries: never attempt the action, and never
+  route around it (through a subagent, a script, or any other means).
+- The runtime applies "ask" rules and every prompt they raise is
+  honored, never bypassed or presumed answered. Where the host
+  recognizes a persisted approval (an "Allow always" choice) for a
+  call the role's own text authorizes, no redundant conversational
+  question is added on top — but a stricter effective rule still
+  requiring explicit approval for each use keeps asking for each
+  use, and a task's authorization never converts an "ask" rule
+  into "allow".
+- Narrow "allow" entries, where a role carries them, are static
+  conveniences this installer emits — never task authorization,
+  never exhaustive validation of commands, arguments, or paths, and
+  never a security boundary. The role text's own discipline stays
+  binding on top of them, and any stricter effective rule still
+  asks.
+- Only the skills listed under "skill" are granted for a run. A skill that
+  is merely present, discovered, or described elsewhere is not loaded;
+  never act on a skill that is not granted.
+- Only the subagents listed under "subagent" may be started; this agent
+  never delegates to anything else.
+- Stay inside the working directory you were given:
+  "external_directory" access is denied for every role except the
+  researcher and a narrow builder exception. The researcher's
+  research-paper workflow keeps its interim draft outside the
+  project; the researcher's "external_directory" rule is "ask", so
+  every access outside the working directory requires explicit
+  user approval. The builder alone carries static allows for the
+  machine's global temporary directories — the conventional /tmp
+  and the canonical temporary directory the host reports — and
+  they cover only the exact output file the task names and the
+  user requests, saved with file tools: no executing anything
+  there, no deleting, no inspecting unrelated files, no
+  overwriting an existing file without explicit authorization, and
+  no write-only sandbox. Every other path outside the working
+  directory stays denied for the builder.
+- ".env" files are never read or changed without approval;
+  ".env.example" files are safe to read.
+- The permissions list is ordered: the broad default deny comes first
+  and specific carve-outs follow it, so a later, more specific rule
+  wins for its action and resource pattern.
+
+Where the role text above is more ambitious than these permissions, the
+permissions win.
+`
+
 func agentMarkdown(role *roleDoc, spec roleSpec, model string) (string, error) {
-	return agentMarkdownRules(role, spec.mode, permissionsFor(spec), model)
+	return agentMarkdownGuardrails(role, spec.mode, permissionsFor(spec), guardrailsText, model)
 }
 
-// agentMarkdownRules is the emission core shared by the fixed mapping
-// (agentMarkdown) and the frozen legacy researcher snapshot
-// (legacyResearcherMarkdown in rolespec.go), so both produce
-// byte-identical file shapes.
+// agentMarkdownRules composes under the frozen legacy guardrails: it
+// is the entry point the frozen legacy researcher snapshot composes
+// through (rolespec.go), and that snapshot must stay byte-stable.
+// Current compositions go through agentMarkdown, which carries the
+// live guardrails text.
 func agentMarkdownRules(role *roleDoc, mode string, rules []permRule, model string) (string, error) {
+	return agentMarkdownGuardrails(role, mode, rules, legacyGuardrailsText, model)
+}
+
+func agentMarkdownGuardrails(role *roleDoc, mode string, rules []permRule, guardrails string, model string) (string, error) {
 	front := &yaml.Node{Kind: yaml.MappingNode}
 	appendPair(front, "description", strScalar(role.Description))
 	appendPair(front, "mode", strScalar(mode))
@@ -334,11 +475,9 @@ func agentMarkdownRules(role *roleDoc, mode string, rules []permRule, model stri
 	}
 
 	body := normalizeBody(role.Body)
-	return "---\n" + buf.String() + "---\n\n" + body + guardrailsText, nil
+	return "---\n" + buf.String() + "---\n\n" + body + guardrails, nil
 }
 
-// normalizeBody trims leading blank lines from a role body and guarantees a
-// single trailing newline.
 func normalizeBody(body string) string {
 	b := strings.TrimLeft(body, "\n")
 	if b == "" {

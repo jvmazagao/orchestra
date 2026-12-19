@@ -31,57 +31,33 @@ import (
 	"time"
 )
 
-// cliBackupRootName is the directory tree CLI-link backups live
-// under, relative to the home directory: ~/.local/share/orchestra/
-// backups/uninstall/. It is deliberately outside ~/opt and
-// ~/.local/bin, the two trees the updater writes: a backup is
-// bookkeeping, not a managed install.
 var cliBackupParts = []string{".local", "share", "orchestra", "backups", "uninstall"}
 
-// LinkUninstallOptions configures one command-link uninstall.
 type LinkUninstallOptions struct {
-	// Home is the user's home directory — required, absolute, and a
-	// real directory; the run never manages anything outside it.
 	Home string
-	// Goos and Goarch select the platform whose managed bundles are
-	// recognized; empty means the running platform.
+
 	Goos, Goarch string
-	// Now is the clock for backup directory naming; nil uses
-	// time.Now. Backup directory names embed the stamp so repeated
-	// runs never collide.
+
 	Now func() time.Time
 }
 
-// LinkUninstallPlan is the read-only result of PrepareLinkUninstall:
-// the link this run would move, the bundle it points at, and every
-// managed bundle that stays behind. Nothing is written at planning
-// time.
 type LinkUninstallPlan struct {
-	// Home is the resolved, verified home directory.
 	Home string
-	// LinkPath is ~/.local/bin/orchestra.
+
 	LinkPath string
-	// LinkTarget is the absolute managed bundle binary the link
-	// points at today.
+
 	LinkTarget string
-	// BundleDir is the recognized managed bundle directory behind
-	// the link, and Tag its release tag.
+
 	BundleDir string
 	Tag       string
-	// BackupBase is ~/.local/share/orchestra/backups/uninstall, the
-	// parent of the unique backup directory Apply creates.
+
 	BackupBase string
-	// NoLink is true when no command link exists at all: the run is
-	// a clean no-op with nothing to confirm.
+
 	NoLink bool
-	// PreservedBundles are the managed bundle directories under
-	// ~/opt that this run leaves untouched, named so the report can
-	// say plainly that no disk is reclaimed.
+
 	PreservedBundles []string
 }
 
-// Describe renders the plan for the caller's confirmation. Nothing
-// outside the link is ever described as touched.
 func (p *LinkUninstallPlan) Describe() string {
 	var b strings.Builder
 	if p.NoLink {
@@ -102,17 +78,14 @@ func (p *LinkUninstallPlan) Describe() string {
 	return b.String()
 }
 
-// LinkUninstallResult reports what ApplyLinkUninstall did.
 type LinkUninstallResult struct {
 	Plan *LinkUninstallPlan
-	// BackupDir is the unique directory the link moved into.
+
 	BackupDir string
-	// PreservedBundles are the managed bundles left in place,
-	// re-verified at apply time.
+
 	PreservedBundles []string
 }
 
-// Describe renders the completed uninstall.
 func (r *LinkUninstallResult) Describe() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "moved the command link %s into %s\n", r.Plan.LinkPath, r.BackupDir)
@@ -127,9 +100,6 @@ func (r *LinkUninstallResult) Describe() string {
 	return b.String()
 }
 
-// PrepareLinkUninstall computes the command-link uninstall read-only.
-// It never writes — no directories, no temp files, no backups — so a
-// dry run is state-preserving and needs no terminal.
 func PrepareLinkUninstall(o LinkUninstallOptions) (*LinkUninstallPlan, error) {
 	if o.Goos == "" {
 		o.Goos = runtime.GOOS
@@ -158,20 +128,12 @@ func PrepareLinkUninstall(o LinkUninstallOptions) (*LinkUninstallPlan, error) {
 	linkPath := filepath.Join(linkDir, binaryName)
 	backupBase := filepath.Join(home, filepath.Join(cliBackupParts...))
 
-	// No symlinked or non-directory component may sit anywhere above
-	// the paths this run reads or writes; missing components are fine
-	// (created at apply time, one level at a time).
 	for _, dir := range []string{optDir, linkDir, backupBase} {
 		if err := checkRealDirChain(dir); err != nil {
 			return nil, err
 		}
 	}
 
-	// The existing link decides everything: absent is a clean no-op,
-	// a recognized managed link of this platform with a valid bundle
-	// layout is uninstallable, and anything else is refused
-	// untouched — exactly the updater's recognition rules, so a link
-	// placed by hand or by another tool is never claimed.
 	old, err := inspectExistingLink(linkPath, optDir, o.Goos, o.Goarch)
 	if err != nil {
 		return nil, err
@@ -195,14 +157,6 @@ func PrepareLinkUninstall(o LinkUninstallOptions) (*LinkUninstallPlan, error) {
 	return plan, nil
 }
 
-// ApplyLinkUninstall executes a confirmed plan. It re-verifies the
-// world first — the home chain, and the link's own recognition and
-// exact target — and any mismatch aborts with nothing written. The
-// move is one rename of the link into this run's own fresh backup
-// directory, followed by the metadata sidecar; a failure after the
-// rename puts the link back, and an undo that cannot complete is
-// reported with the backup preserved. The managed bundles are
-// re-verified untouched, never deleted.
 func ApplyLinkUninstall(o LinkUninstallOptions, plan *LinkUninstallPlan) (*LinkUninstallResult, error) {
 	if plan == nil {
 		return nil, errors.New("uninstall cli: a plan is required")
@@ -222,9 +176,6 @@ func ApplyLinkUninstall(o LinkUninstallOptions, plan *LinkUninstallPlan) (*LinkU
 	home := plan.Home
 	stamp := o.Now().Format("20060102-150405")
 
-	// A no-op plan never writes anything; re-verify only that the
-	// link slot is still absent so a link that appeared since
-	// planning is reported rather than silently ignored.
 	if plan.Noop() {
 		if _, err := os.Lstat(plan.LinkPath); err == nil {
 			return nil, fmt.Errorf("a command link appeared at %s since the plan was made; nothing was written — rerun the command", plan.LinkPath)
@@ -250,9 +201,6 @@ func ApplyLinkUninstall(o LinkUninstallOptions, plan *LinkUninstallPlan) (*LinkU
 		return nil, fmt.Errorf("the command link %s no longer points at the planned managed bundle %s (it points at %s now, layout valid=%v); nothing was written — rerun the command", plan.LinkPath, plan.LinkTarget, old.BinaryPath, old.LayoutValid)
 	}
 
-	// Reserve the unique backup directory below the home, creating the
-	// missing ~/.local/share/orchestra/backups/uninstall chain one
-	// level at a time.
 	if err := ensureDirComponents(home, plan.BackupBase, 0o755); err != nil {
 		return nil, err
 	}
@@ -263,9 +211,7 @@ func ApplyLinkUninstall(o LinkUninstallOptions, plan *LinkUninstallPlan) (*LinkU
 
 	res := &LinkUninstallResult{Plan: plan, BackupDir: backupDir}
 	undo := func(cause error) error {
-		// The link was renamed away; put it back. If the restore
-		// cannot complete, both paths are named and the backup is
-		// preserved — never forced, never deleted.
+
 		if rerr := os.Rename(filepath.Join(backupDir, binaryName), plan.LinkPath); rerr != nil {
 			return fmt.Errorf("%v; the command link could not be restored: %v — it is preserved at %s; restore it by hand", cause, rerr, filepath.Join(backupDir, binaryName))
 		}
@@ -276,9 +222,6 @@ func ApplyLinkUninstall(o LinkUninstallOptions, plan *LinkUninstallPlan) (*LinkU
 		return fmt.Errorf("%v; rolled back: the command link was restored and this run's own empty directories were removed; the state is as it was", cause)
 	}
 
-	// The one move. The target IS the link itself — the single
-	// documented exception where the run's own managed path is the
-	// thing being removed — and a rename is the whole write.
 	dst := filepath.Join(backupDir, binaryName)
 	if _, err := os.Lstat(dst); err == nil {
 		if rerr := os.Remove(backupDir); rerr != nil && !os.IsNotExist(rerr) {
@@ -292,7 +235,7 @@ func ApplyLinkUninstall(o LinkUninstallOptions, plan *LinkUninstallPlan) (*LinkU
 		return nil, fmt.Errorf("checking %s: %v; nothing was written", dst, err)
 	}
 	if err := os.Rename(plan.LinkPath, dst); err != nil {
-		// The link itself was never touched by a failed rename.
+
 		_ = os.Remove(filepath.Join(backupDir, linkSidecarName))
 		if rerr := os.Remove(backupDir); rerr != nil && !os.IsNotExist(rerr) {
 			return nil, fmt.Errorf("moving the command link into the backup: %v; the reserved directory %s could not be removed — inspect it by hand", err, backupDir)
@@ -306,8 +249,6 @@ func ApplyLinkUninstall(o LinkUninstallOptions, plan *LinkUninstallPlan) (*LinkU
 		return nil, undo(fmt.Errorf("the post-move check failed: %s is not the symbolic link the move placed there", dst))
 	}
 
-	// The metadata sidecar: the link's original path, its target, and
-	// the time — never a bundle's contents.
 	sidecar, err := renderLinkSidecar(plan, o.Now())
 	if err != nil {
 		return nil, undo(fmt.Errorf("encoding the backup record: %v", err))
@@ -320,16 +261,10 @@ func ApplyLinkUninstall(o LinkUninstallOptions, plan *LinkUninstallPlan) (*LinkU
 	return res, nil
 }
 
-// Noop reports a plan with no link to move.
 func (p *LinkUninstallPlan) Noop() bool { return p.NoLink }
 
-// linkSidecarName is the metadata sidecar written next to the moved
-// link.
 const linkSidecarName = "uninstall-record.json"
 
-// managedBundles lists the managed bundle directories under optDir
-// for the platform — read-only, sorted, and shape-checked by name
-// only (a bundle's own validity never gates a report).
 func managedBundles(optDir, goos, goarch string) []string {
 	entries, err := os.ReadDir(optDir)
 	if err != nil {
@@ -355,7 +290,6 @@ func managedBundles(optDir, goos, goarch string) []string {
 	return out
 }
 
-// renderLinkSidecar encodes the backup's metadata.
 func renderLinkSidecar(plan *LinkUninstallPlan, now time.Time) ([]byte, error) {
 	doc := struct {
 		Schema int    `json:"schema"`
@@ -379,8 +313,6 @@ func renderLinkSidecar(plan *LinkUninstallPlan, now time.Time) ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-// writeLinkSidecar creates the sidecar file exclusively, writes data,
-// sets the exact mode, and removes the partial file on failure.
 func writeLinkSidecar(path string, data []byte) (err error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {

@@ -1,13 +1,5 @@
 package orchestraupdate
 
-// URL-policy tests for release asset downloads, all offline: these only
-// parse URLs — no network, no filesystem. They pin the exact production
-// allowlist (github.com, objects.githubusercontent.com, and
-// release-assets.githubusercontent.com — exact hosts, never wildcards,
-// and a port-bearing host never matches) plus the HTTPS-only scheme, the
-// official /<owner>/<repo>/releases/download/ path prefix, and the
-// asset-name tail.
-
 import (
 	"strings"
 	"testing"

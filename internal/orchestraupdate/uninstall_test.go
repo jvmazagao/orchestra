@@ -10,25 +10,10 @@ import (
 	"time"
 )
 
-// Unit tests for the CLI command-link uninstall: the read-only
-// recognition (no link, managed link, foreign link, damaged bundle,
-// other platform), the two-phase apply with its sidecar, the
-// preflight zero-write aborts, and the preserved-bundle report.
-//
-// Every home is a real-path temporary directory (macOS temporary
-// roots sit behind the /var symlink the chain check rightly
-// refuses), every bundle is the package fixture, and the platform is
-// pinned to the darwin/arm64 shape installFakeBundle writes.
-
-// linkFixtureTime is the fixed clock for deterministic backup names.
 var linkFixtureTime = time.Date(2026, 12, 17, 9, 30, 0, 0, time.UTC)
 
-// linkFixtureStamp is the backup-name stamp linkFixtureTime formats
-// to.
 const linkFixtureStamp = "20261217-093000"
 
-// linkOpts builds options over home with the fixture clock and the
-// fixture platform.
 func linkOpts(home string) LinkUninstallOptions {
 	return LinkUninstallOptions{
 		Home:   home,
@@ -38,22 +23,14 @@ func linkOpts(home string) LinkUninstallOptions {
 	}
 }
 
-// wantBackupDir is the unique backup directory a clean apply with
-// the fixture clock must create.
 func wantBackupDir(home string) string {
 	return filepath.Join(home, filepath.Join(cliBackupParts...), linkFixtureStamp+".1")
 }
 
-// linkFor returns the command link path under home.
 func linkFor(home string) string {
 	return filepath.Join(home, ".local", "bin", binaryName)
 }
 
-// refusalText flattens an error for the phrase assertions below: a
-// safety refusal contributes every reason it carries — the shared
-// Error() is deliberately just the count summary, and the CLI prints
-// the reasons themselves, one per line — and any other error keeps
-// its own full text.
 func refusalText(err error) string {
 	var refused *RefusedError
 	if errors.As(err, &refused) {
@@ -70,7 +47,6 @@ func TestPrepareLinkUninstallRequiresRealHome(t *testing.T) {
 		t.Error("a relative home must be refused")
 	}
 
-	// A home behind a symlink is never read or written through.
 	base := realTemp(t)
 	home := filepath.Join(base, "real-home")
 	if err := os.MkdirAll(home, 0o755); err != nil {
@@ -134,8 +110,7 @@ func TestPrepareLinkUninstallRecognizesManagedLink(t *testing.T) {
 }
 
 func TestPrepareLinkUninstallRefusesNonLinkState(t *testing.T) {
-	// A regular file standing where the link belongs is refused
-	// untouched.
+
 	home := realTemp(t)
 	if err := os.MkdirAll(filepath.Join(home, ".local", "bin"), 0o755); err != nil {
 		t.Fatal(err)
@@ -146,7 +121,6 @@ func TestPrepareLinkUninstallRefusesNonLinkState(t *testing.T) {
 		t.Errorf("a regular file at the link path must be refused as a non-link: %v", err)
 	}
 
-	// A symlink this kit never wrote is refused untouched.
 	home = realTemp(t)
 	if err := os.MkdirAll(filepath.Join(home, ".local", "bin"), 0o755); err != nil {
 		t.Fatal(err)
@@ -159,7 +133,6 @@ func TestPrepareLinkUninstallRefusesNonLinkState(t *testing.T) {
 		t.Errorf("a foreign symlink must be refused as unrecognized: %v", err)
 	}
 
-	// A managed-shape link for ANOTHER platform is not recognized.
 	home = realTemp(t)
 	installFakeBundle(t, home, "v1.2.3", true)
 	opts := linkOpts(home)
@@ -173,7 +146,7 @@ func TestPrepareLinkUninstallRefusesNonLinkState(t *testing.T) {
 func TestPrepareLinkUninstallRefusesDamagedBundle(t *testing.T) {
 	home := realTemp(t)
 	installFakeBundle(t, home, "v1.2.3", true)
-	// Break the bundle's layout: remove the kit marker.
+
 	if err := os.Remove(filepath.Join(home, "opt", bundleDirName("v1.2.3", "darwin", "arm64"), kitDirName, kitMarkerName)); err != nil {
 		t.Fatal(err)
 	}
@@ -204,8 +177,6 @@ func TestApplyLinkUninstallMovesLinkWithSidecar(t *testing.T) {
 		t.Errorf("BackupDir = %s, want %s", res.BackupDir, wantBackupDir(home))
 	}
 
-	// The link is gone from ~/.local/bin and survives in the backup,
-	// still pointing at the same bundle binary.
 	if _, err := os.Lstat(linkFor(home)); !os.IsNotExist(err) {
 		t.Errorf("the command link still exists (lstat: %v)", err)
 	}
@@ -221,8 +192,6 @@ func TestApplyLinkUninstallMovesLinkWithSidecar(t *testing.T) {
 		t.Errorf("the moved link's target = %q (err=%v), want %q", got, err, target)
 	}
 
-	// The sidecar records the original link path, its target, and the
-	// time.
 	raw, err := os.ReadFile(filepath.Join(wantBackupDir(home), linkSidecarName))
 	if err != nil {
 		t.Fatalf("the backup record is missing: %v", err)
@@ -242,7 +211,6 @@ func TestApplyLinkUninstallMovesLinkWithSidecar(t *testing.T) {
 		t.Errorf("backup record = %+v", sidecar)
 	}
 
-	// The bundles were never touched, and the result reports both.
 	if len(res.PreservedBundles) != 2 {
 		t.Errorf("both bundles must be reported preserved, got %v", res.PreservedBundles)
 	}
@@ -277,7 +245,6 @@ func TestApplyLinkUninstallNoopNeverWrites(t *testing.T) {
 		t.Errorf("a no-op apply created the share tree (lstat: %v)", err)
 	}
 
-	// A link appearing since planning is reported, not ignored.
 	installFakeBundle(t, home, "v1.2.3", true)
 	if _, err := ApplyLinkUninstall(linkOpts(home), plan); err == nil || !strings.Contains(err.Error(), "appeared") {
 		t.Errorf("a link that appeared since planning must abort: %v", err)
@@ -285,8 +252,7 @@ func TestApplyLinkUninstallNoopNeverWrites(t *testing.T) {
 }
 
 func TestApplyLinkUninstallPreflightChangesAbortZeroWrites(t *testing.T) {
-	// The link is swapped to another managed bundle between planning
-	// and execution.
+
 	home := realTemp(t)
 	bundleA := installFakeBundle(t, home, "v1.2.3", false)
 	bundleB := installFakeBundle(t, home, "v2.0.0", false)
@@ -317,7 +283,6 @@ func TestApplyLinkUninstallPreflightChangesAbortZeroWrites(t *testing.T) {
 		t.Errorf("the aborted apply wrote the share tree (lstat: %v)", err)
 	}
 
-	// The link vanishing entirely aborts the same way.
 	home = realTemp(t)
 	installFakeBundle(t, home, "v1.2.3", true)
 	plan, err = PrepareLinkUninstall(linkOpts(home))
@@ -331,7 +296,6 @@ func TestApplyLinkUninstallPreflightChangesAbortZeroWrites(t *testing.T) {
 		t.Errorf("a vanished link must abort the apply: %v", err)
 	}
 
-	// A regular file standing where the link was aborts untouched.
 	home = realTemp(t)
 	installFakeBundle(t, home, "v1.2.3", true)
 	plan, err = PrepareLinkUninstall(linkOpts(home))
@@ -358,8 +322,7 @@ func TestApplyLinkUninstallReserveFailureLeavesLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Pre-create the whole backup chain and make it read-only: the
-	// exclusive reserve fails, and the run must leave the link alone.
+
 	backupBase := filepath.Join(home, filepath.Join(cliBackupParts...))
 	if err := os.MkdirAll(backupBase, 0o755); err != nil {
 		t.Fatal(err)
@@ -403,8 +366,7 @@ func TestApplyLinkUninstallBackupDirCollisionBumpsAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A same-second rerun is ordinary: the first attempt's name is
-	// taken by a real directory, and the run takes the next one.
+
 	if err := os.MkdirAll(wantBackupDir(home), 0o755); err != nil {
 		t.Fatal(err)
 	}

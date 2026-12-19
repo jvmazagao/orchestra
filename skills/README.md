@@ -35,42 +35,7 @@ checks that every referenced skill exists at `skills/<name>/SKILL.md`.
 
 **context-task** (`skills/context-task/SKILL.md`): Assembles the single, bounded navigational brief (~2000 tokens, file:line/URI evidence) at task start. Maestro assembles it once; ranger, designer, builder, and scout consume it without rebuilding it. Prioritizes ai-memory/external corpus as navigation base when enabled; queries it once with provenance (URI/page), status, evidence; verifies claims against current project source; explicitly records "not enabled" or "unavailable" status. Discovers applicable design-system skill (may be host-installed outside repo); only host-confirmed load is usable (kit role references indicate intent, not runtime grant). Consults applicable host-loaded design-system skill first, else project design docs/tokens/components by file path, else verified source patterns. Records externally applicable project instructions (AGENTS.md, CLAUDE.md) as evidence (authority when confirmed loaded for the run; noted if found but not loaded). Does **not** pretend exact file ownership before discovery: when the request does not name exact files, the brief records ownership as "open — to be resolved by ranger's read-only impact tree and maestro's reconciliation," never an invented path. States non-overwrite boundaries, acceptance criteria, and explicit stop conditions/query budget (one scan per area, not exhaustive). Never executes discovered scripts without explicit authorization.
 
-**commit-pr** (`skills/commit-pr/SKILL.md`): the per-task Git and pull-request workflow skill, granted to the maestro alone — kit-authored, not one of the eight upstream product-management adaptations. Applied only on the user's explicit request: never speculatively, never as a default finishing step, and never part of the brief — context-task remains the single initial brief skill. Its steps span the task rather than sitting only at its end: the branch may be created from an agreed base before implementation begins — the one step that may come early — while the commit follows review, and push and pull request follow completion. Its authorization is task-scoped: it covers exactly the one task named, never a later task, session, or subagent call. It differs in kind from the drafts-only product-management skills — it routes an execution flow (review, stage, commit, push, PR) instead of producing a document — and it grants nothing: every Git/PR shell call runs under the run's effective rules (approval per call where the effective rules require it; the kit's installer surfaces compose ask-gated shells by default, so automatic Git/PR calls need the host configured manually, and only where its precedence actually allows the allowlist), and validation stays the user's — the flow proposes the exact commands and interprets user-provided results only. Under OpenCode it is granted in maestro's skill allowlist; under Claude Code it is preloaded for maestro through the documented `skills` field; a kit role other than maestro that references it fails both installs loudly. The operator-facing runbook (em português) is [docs/commit-pr-runbook.md](../docs/commit-pr-runbook.md).
-
-**The eight product-management skills** (`skills/competitive-brief/`,
-`skills/metrics-review/`, `skills/product-brainstorming/`,
-`skills/roadmap-update/`, `skills/sprint-planning/`,
-`skills/stakeholder-update/`, `skills/synthesize-research/`,
-`skills/write-spec/`): maestro's per-task working tools, adapted from
-the upstream anthropics/knowledge-work-plugins "product-management"
-plugin (v1.2.0, Apache-2.0, pinned at commit
-f25a35d97b8f776bae5361a19172c4d23b7694d6) — not authored with the
-kit. Each directory keeps its own LICENSE: an Apache-2.0 notice of
-the modifications above the verbatim upstream Apache License 2.0
-text. The adaptation, stated in each file's frontmatter and LICENSE:
-frontmatter (license, compatibility, metadata provenance) added and
-the upstream argument-hint dropped; the upstream CONNECTORS.md
-reference replaced with an in-file, tool-agnostic connectors note;
-and the upstream slash-command usage block replaced with plain
-by-name invocation — kit skills are not slash commands. The body is
-also adapted in three skills: sprint-planning and roadmap-update
-direct action instructions become drafts-only, and stakeholder-update
-bounds executive updates to under 200 words; the rest of each body
-is preserved. They are
-granted to the maestro alone and to no other role — under OpenCode
-through maestro's skill allowlist, under Claude Code as maestro's
-documented `skills` preload — and applied only when the user's
-request and the reconciled task call for one, never speculatively:
-context-task remains the single initial brief skill, and the eight
-are never part of the brief itself. Their outputs are drafts for the
-user's review — never commitments made on the user's behalf — and
-they never mutate or message external systems, even when a tool for
-an external service is connected in the running host: no ticket
-writes, no sends, no postings. They bundle no MCP server and no
-command: this kit pre-configures no MCP servers and ships no
-connectors file, so an external connector is never connected
-automatically — the `~~category` placeholders are tool-agnostic, and
-where no tool fills one the user supplies that context.
+**commit-pr** (`skills/commit-pr/SKILL.md`): the per-task Git and pull-request workflow skill, granted to the maestro alone — kit-authored. Applied only on the user's explicit request: never speculatively, never as a default finishing step, and never part of the brief — context-task remains the single initial brief skill. Its steps span the task rather than sitting only at its end: the branch may be created from an agreed base before implementation begins — the one step that may come early — while the commit follows review, and push and pull request follow completion. Its authorization is task-scoped: it covers exactly the one task named, never a later task, session, or subagent call. It routes an execution flow (review, stage, commit, push, PR) rather than producing a document, and it grants nothing: every Git/PR shell call runs under the run's effective rules (under OpenCode the installer composes a narrow, static Git/PR allowlist over the maestro's ask-based shell — a convenience, never task enforcement and never a promise the host skips a prompt; approval per call still applies wherever the effective rules require it; under Claude Code the installer writes no permission rule, so calls follow the session's existing settings; a conflict is reported, never bypassed), and validation stays the user's — the flow proposes the exact commands and interprets user-provided results only. Under OpenCode it is granted in maestro's skill allowlist; under Claude Code it is preloaded for maestro through the documented `skills` field; a kit role other than maestro that references it fails both installs loudly. The operator-facing runbook (em português) is [docs/commit-pr-runbook.md](../docs/commit-pr-runbook.md).
 
 **web-research** (`skills/web-research/SKILL.md`): Bounded live-web
 investigation method for the researcher principal — one or two
@@ -148,7 +113,7 @@ through its skill-invocation tool alone.
 
 ## Adding more skills
 
-This kit ships the eighteen starter skills above. Additional skills may be added to `skills/<name>/SKILL.md` following this same schema and structure.
+This kit ships the ten starter skills above. Additional skills may be added to `skills/<name>/SKILL.md` following this same schema and structure.
 
 ## Role workflow this skill feeds (implemented role content, not a runtime mechanism)
 
@@ -181,17 +146,31 @@ task-named path, with the user's approval), never scripts, tests,
 lint, format, network access, Bazel, or any wrapper, and never
 verification; **validator** (`read`, `search`, `shell`) is
 maestro's one-shot post-implementation verification child — dispatched
-only after implementation has returned, never a primary — which
-derives the exact check list from the task acceptance spec plus the
-project's declared checks (read-only leads, or bounded discovery where
-none are declared), proposes the entire exact list for the user's one
-approval, runs only the approved checks and only where the project's
-effective rules allow (list approval is not shell authorization; in
-agent-kit the user owns all validation, so there it proposes the exact
-commands and interprets user-provided results only), never edits, and
-reports per-check pass/fail/not-checked verdicts with functional
-traceability to maestro, which owns the fixes — no declaration schema
-or runner (`roles/validator.md` carries the v1 contract); and
+only after implementation has returned and maestro's integration
+review, never a primary — which derives the exact check list from the
+task acceptance spec plus a bounded read-only discovery of the repo's
+declared checks (agent instructions, Make and task runners, scripts,
+CI configuration, rules, and their stated exceptions — read-only
+leads, never authority to run; no assumption that a `make
+changed`-style umbrella, `make lint`, or `make test` exists or covers
+everything, with the opt-in checks beyond the default umbrella
+included where the criteria or policies reach), separates coverage
+from availability (configured, partial, not located, or blocked),
+preserves the repo's mandated entry points where effective (an
+absent or conflicting wrapper goes to the user's decision, never a
+bypass), proposes the entire exact list for the user's one approval,
+runs only the approved checks and only where the project's effective
+rules allow (list approval is not shell authorization; in agent-kit
+the user owns all validation, so there it proposes the exact commands
+and interprets user-provided results only), never edits, invents no
+missing infrastructure (uncovered criteria stay unverified;
+provisioning is a separately scoped, approved builder task), and
+reports per-check pass/fail/not-checked verdicts — a human-judgment
+check as supported, uncertain, or not-tested, a finding attributed to
+the change only with evidence, else undetermined — with functional
+traceability to maestro, which owns the fixes and receives no
+readiness claim — no declaration schema or runner
+(`roles/validator.md` carries the v1 contract); and
 **researcher** (`read`, `search`, `shell`, `web`,
 `edit`) is a separate, independent interactive research principal the
 user invokes directly — never a maestro child — which accepts a broad or
@@ -229,24 +208,22 @@ each role's frontmatter only — it does not sequence roles, hand off a
 task between them, or select and attach a skill. See [Composition
 model](../docs/design/composition-model.md)
 §§1–2 and [Decisions](../docs/design/decisions.md) for the fuller,
-cross-referenced detail. Separately, the eighteen starter skills here
-(`context-task`, `commit-pr`, the eight product-management skills
-(`competitive-brief` through `write-spec`), `web-research`,
-`docs-research`, `papers-research`, `react`, `python`, `go`,
-`project-docs`, `no-ai-slop`) are also
+cross-referenced detail. Separately, the ten starter skills here
+(`context-task`, `commit-pr`, `web-research`, `docs-research`,
+`papers-research`, `react`, `python`, `go`, `project-docs`,
+`no-ai-slop`) are also
 copied as global
 OpenCode skill assets by the opt-in installer documented in
 [docs/opencode-global-install.md](../docs/opencode-global-install.md); that
 installer copies these files verbatim and does not alter their
 content, `project-docs` is copied without any role grant — the user
-opts in by invoking it by name in a session — the eight
-product-management skills and `commit-pr` are granted to the maestro
-alone, in maestro's skill allowlist, and `no-ai-slop` is
+opts in by invoking it by name in a session — `commit-pr` is granted
+to the maestro alone, in maestro's skill allowlist, and `no-ai-slop` is
 granted to the builder alone, in the builder's skill allowlist for
 the writing tasks a task spec names. The Claude Code installer
 ([docs/claude-code-global-install.md](../docs/claude-code-global-install.md))
-copies the same eighteen skills, `project-docs` included — there
-the eight product-management skills and `commit-pr` are preloaded for
+copies the same ten skills, `project-docs` included — there
+`commit-pr` is preloaded for
 the maestro alone through the documented `skills` field, while `project-docs`
 and `no-ai-slop` arrive without any role grant or preload — and the
 builder's use of `no-ai-slop` there

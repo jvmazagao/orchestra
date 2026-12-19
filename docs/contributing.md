@@ -73,16 +73,23 @@ go run ./cmd/agentsync uninstall cli [--dry-run]
 ```
 
 Distribution is GitHub Releases tarballs, never a `go install`
-artifact (the module is not qualified for `go install`). The
-bootstrap flow — from a clone of the public repository — is
-`go run ./cmd/agentsync update`: it installs the latest **stable**
-release of `jvmazagao/orchestra` into the managed layout under
-`$HOME` (`~/opt/orchestra-<tag>-<os>-<arch>/` plus the
+artifact (the module is not qualified for `go install`). Bootstrap
+without a checkout is the repository-root
+[`install.sh`](../install.sh) one-liner, documented in
+[docs/install.md](install.md): a POSIX `sh` script needing no Go —
+it verifies a downloaded release against its checksum manifest,
+extracts only the `orchestra` binary, and invokes that binary's own
+`update` handler for every global check and write; the updater
+itself stays shell-free, implemented directly in Go. From a clone,
+`go run ./cmd/agentsync update` remains the alternative bootstrap:
+it installs the latest **stable** release of `jvmazagao/orchestra`
+into the managed layout under `$HOME`
+(`~/opt/orchestra-<tag>-<os>-<arch>/` plus the
 `~/.local/bin/orchestra` command link), after which the packaged
-`orchestra …` form replaces the source form for every command. It
-requires the public repository and a published stable Release
+`orchestra …` form replaces the source form for every command. Both
+require the public repository and a published stable Release
 carrying the four platform bundles and their checksums; until one
-exists it fails with that exact explanation, and older release
+exists they fail with that exact explanation, and older release
 binaries without the `update` command do not self-update.
 
 ## Checks — run by you, by hand
@@ -100,11 +107,59 @@ make test                    # go test ./...
 `make changed` checks the whole module; it does not yet scope checks
 to changed files — scoping it would change the target's contract and
 is left for an explicit, separately approved change. The opt-in
-`make ast-check` (a pinned ast-grep CLI installed via `npm ci`, never
-automatically) is deliberately **not** part of `changed`; its scan
-currently fails on purpose, because existing Go comments are
-expected rule violations and removing them is a separate cleanup
-task.
+`make ast-check` is deliberately **not** part of `changed` or any
+CI. The kit's Go comment policy is enforced by Go code, not
+ast-grep: `internal/commentpolicy` owns the policy and the scan
+(`parser.ParseComments`). Two exemptions: each comment whose own
+text starts with the literal immediate `//go:` prefix (prefix
+shape only, no directive-name validation), and the file's package
+doc group when the whole group is line comments and its first
+line's normalized text begins with `Package` (any package) or
+`Command` (package main only), followed by a space and a
+non-empty remainder. `cmd/commentcheck` scans `cmd/` and
+`internal/` — every `.go` file, tests included; roots must stay
+inside the working directory, roots reached through symlinks are
+rejected as errors, and symlinked entries inside a scanned tree
+are skipped — printing one JSONL record per finding (`file`,
+`ruleId`, `line`, `message`) plus structured `{"error": ...}`
+records for unreadable, unparseable, or out-of-scope roots, so
+scan errors stay visible even though `go run` wraps every nonzero
+program exit into its own exit 1.
+[`scripts/ast_check_summary.py`](../scripts/ast_check_summary.py)
+is the runner: it always runs the fixture tests first (`go test
+./internal/commentpolicy ./cmd/commentcheck`), then the scan
+(`go run ./cmd/commentcheck -roots cmd,internal`), classifying the
+scan from its JSONL records, never the exit code alone, and prints
+one bounded status line (`go-fixture=<STATUS> go-scan=<STATUS>
+findings=<N|unknown> sg-fixture=<STATUS> sg-scan=<STATUS>
+overall=<PASS|FAIL>`, plus an explicit `sg-skip` reason when the
+ast-grep lane is inactive). Those two Go packages are ordinary
+module packages, so their unit tests also run under `make test`
+and `make changed`; only the scan itself stays opt-in. A generic
+ast-grep lane exists in the same runner and runs only when YAML
+rule files exist under `rules/` — none do today, so the lane is
+skipped explicitly and the pinned ast-grep CLI (`npm ci`, never
+automatic; the dev dependency is kept, not removed) is not needed
+for the comment policy, only for possible future YAML rules. The
+comment-policy scan still fails on purpose, because existing Go
+comments are expected violations; removing them is a separate
+cleanup task, and no comment cleanup happened with the migration.
+`make ast-check AST_CHECK_REPORT=<path>` additionally opts into a
+full-detail report (schema `ast-check-report/3`, one section per
+lane, the complete streamed scan JSONL) written to a **new** file
+with mode 0600 — never overwriting, never creating directories;
+`.context/` (git-ignored) is the recommended destination, and
+nothing is written without the variable.
+
+The comment-policy runner carries its own stub-based unit suite,
+[`scripts/test_ast_check_summary.py`](../scripts/test_ast_check_summary.py)
+— it stubs both lanes and never runs the real `go` or ast-grep
+binaries — wired into no Make target; the operator runs it
+directly, like the bootstrap suite below:
+
+```sh
+python3 scripts/test_ast_check_summary.py
+```
 
 The operator boundary is a hard rule of this repository, and it is
 broader than any one project file: every validation run belongs to a
@@ -125,6 +180,33 @@ locally, from a checkout or a packaged bundle; and in that PR CI,
 against each PR's merge result. The release workflow runs nothing
 like it — the checks behind a published Release belong to the person
 publishing it.
+
+### The bootstrap script and its tests
+
+The root [`install.sh`](../install.sh) and
+[`scripts/test_install_bootstrap.py`](../scripts/test_install_bootstrap.py)
+carry their own operator-run checks, deliberately outside the Make
+targets — no Makefile change wires them in:
+
+```sh
+sh -n install.sh
+python3 -m unittest discover -s scripts -p test_install_bootstrap.py
+```
+
+The unittest suite is offline and standard-library-only: `curl`,
+`uname`, `tar`, the sha256 tool, and the extracted candidate are
+fakes on a scratch `PATH`; nothing touches the network or any global
+path. No agent has ever executed the script, the suite, or a real
+bootstrap — every run, including the two commands above, is the
+operator's. The script's tar usage (`-O`, `--`, per-member listing)
+targets both GNU tar and bsdtar; that runtime behavior, like the
+installer itself, is established only by user validation.
+
+`install.sh` is not packaged: `scripts/package_orchestra.sh` puts
+only the executable and its `kit/` into a bundle, the release
+workflow is unchanged, and the script reaches users as the
+repository's raw `main` content — the bootstrap a user pipes is
+whatever `main` carries at that moment.
 
 ## Architecture and execution model
 
@@ -251,19 +333,41 @@ the builder works role-only, with zero definitive stack skills, even
 if a stack skill has been granted to the run.
 
 When maestro dispatches the validator — once, only after
-implementation has returned — it hands it the task acceptance spec
-plus the implementation's reported evidence. The validator derives
-the exact check list from those criteria plus the project's declared
-checks (read-only leads, or bounded discovery where none are
-declared), proposes the entire exact list for the user's one
-approval, runs only the approved checks and only where the project's
-effective rules allow — list approval is not shell authorization —
-and reports per-check pass/fail/not-checked verdicts with functional
-traceability to maestro, which owns the fixes. It makes no edits, and
-there is no declaration schema or runner; `roles/validator.md`
-carries the v1 contract. Where an operator reserves validation for
-the user, the validator proposes the exact commands and interprets
-user-provided results only.
+implementation has returned and maestro's own integration review
+(maestro itself runs no checks and plans none ahead: discovering the
+applicable checks is the validator's bounded read-only job) — it
+hands it the original scope and acceptance criteria, the changed
+files, the implementation's reported evidence, and the known
+restrictions and policies, the applicable repository coding policies
+discovery surfaced to the builder before implementation included.
+The validator derives the exact check list from those criteria plus
+a bounded read-only discovery of what the repo itself declares —
+agent instructions, Makefile targets and task runners, scripts, CI
+configuration, rules, and the exceptions those rules state —
+read-only leads, never authority to run anything: it assumes no
+`make changed`-style umbrella, `make lint`, or `make test` exists or
+covers everything, includes the opt-in checks the criteria or
+policies reach beyond the default umbrella, separates coverage from
+availability (configured, partial, not located, or blocked), and
+preserves the repo's mandated entry points wherever they are
+effective — an absent or conflicting wrapper is reported for the
+user's decision, never bypassed. Where no checks are provisioned it
+invents none: the uncovered criteria stay unverified, and
+provisioning missing validation is a separately scoped, approved
+builder task, never a validator edit. It proposes the entire exact
+list for the user's one approval, runs only the approved checks and
+only where the project's effective rules allow — list approval is
+not shell authorization; each shell call still requires the per-call
+approval the runtime or the effective instructions demand — and
+reports per-check pass/fail/not-checked verdicts (a check that is a
+human judgment: supported, uncertain, or not-tested) with functional
+traceability to maestro, which owns the fixes — never a readiness
+claim, and a finding is attributed to the change only with evidence,
+otherwise undetermined, known debt cutting neither way. It makes no
+edits, and there is no declaration schema or runner;
+`roles/validator.md` carries the v1 contract. Where an operator
+reserves validation for the user, the validator proposes the exact
+commands and interprets user-provided results only.
 
 Outside that flow, the researcher is a separate, independent
 interactive research principal the user invokes directly (for example
@@ -298,7 +402,7 @@ are in [design/composition-model.md](design/composition-model.md)
 ### The installers, bounded honestly
 
 Both installers are opt-in and global-only; each composes the fixed
-seven roles and eighteen starter skills into one harness's own
+seven roles and ten starter skills into one harness's own
 user-level configuration. The exact role/skill/permission mapping,
 conflict and warning semantics, prompts, backups, and rollback
 safety models are documented in
@@ -315,8 +419,33 @@ tests, or any wrapper that invokes them.
 
 ## The starter-skill catalog
 
-This kit ships eighteen starter skills; both installers copy all
-eighteen, `references/` subdirectories included.
+This kit ships ten starter skills. One — context-task — is
+mandatory in every install; the rest are selected per installation
+by the `--skills` flag or the guided menu's prompt, and the
+installers copy only the selection, `references/` subdirectories
+included. One fail-closed rule resolves a run: an explicit choice
+always wins and is the only thing ever recorded under the harness
+root's `.orchestra/skills-selection.json`; without one the saved
+selection applies; with neither, the legacy default of all
+ten keeps a stateless install byte-identical to the
+pre-selection output. The generated agents' skill grants and
+preloads narrow to the selection. A saved selection naming a starter
+skill retired from the catalog is the same refusal — no automatic
+migration exists; the recovery is an install rerun with an explicit
+`--skills` value, parsed before the saved state is read. The
+user-facing contract is
+[cli/features/install.md](cli/features/install.md);
+`internal/skillselection` owns the catalog, the state file, and
+the role-body composition.
+
+Role bodies may carry whole-line bound markers around prose that
+exists only for a selectable skill. The markers are optional: a
+body without them composes unchanged, and under a full selection
+the composed output is byte-identical to the unmarked body —
+anything malformed fails the install instead of being misread
+(`internal/skillselection/compose.go` owns the parser). The
+marker prose is still being authored into the roles; its details
+stay with that work.
 
 The ten:
 
@@ -333,10 +462,13 @@ The ten:
   the commit follows review and push and pull request follow
   completion. It routes an execution flow rather than producing a
   document, and grants nothing technical — each Git/PR shell call
-  runs under the run's effective rules (the composed agents carry
-  ask-gated shells, so automatic Git/PR calls still need the host
-  configured manually, and only where its precedence allows; a
-  conflict is reported, never bypassed). Validation stays the
+  runs under the run's effective rules (under OpenCode the
+  installer composes a narrow, static Git/PR allowlist over the
+  maestro's ask-based shell — a convenience, never task enforcement
+  and never a promise the host skips a prompt; under Claude Code the
+  installer writes no permission rule, so calls follow the session's
+  existing settings; a conflict is reported, never bypassed).
+  Validation stays the
   user's everywhere: the flow never executes tests, lint, format, or
   any validation — it proposes the exact commands and interprets
   user-provided results only. The operator-facing runbook is
@@ -375,38 +507,10 @@ The ten:
   frontmatter grants nothing there and its use runs through the
   skill-invocation tool alone).
 
-The eight product-management skills — **competitive-brief**,
-**metrics-review**, **product-brainstorming**, **roadmap-update**,
-**sprint-planning**, **stakeholder-update**, **synthesize-research**,
-**write-spec** — are adapted from the upstream
-anthropics/knowledge-work-plugins "product-management" plugin,
-v1.2.0, Apache-2.0, pinned at commit
-`f25a35d97b8f776bae5361a19172c4d23b7694d6`. Each directory carries
-an Apache-2.0 notice in its own LICENSE stating the adaptation
-(frontmatter and provenance added, the upstream connectors link
-replaced with an in-file, tool-agnostic note, and by-name invocation
-replacing the upstream slash-command usage; three bodies are also
-adapted — sprint-planning and roadmap-update direct action
-instructions become drafts-only, and stakeholder-update bounds
-executive updates to under 200 words — with the rest of each body
-preserved). They are granted to the maestro alone — the OpenCode
-skill allowlist, the Claude preload — as per-task working tools,
-applied only when the user's request and the reconciled task call
-for one, never speculatively and never part of the brief itself.
-Their outputs are drafts for the user's review — never commitments
-made on the user's behalf — and they never mutate or message
-external systems, even when a tool for an external service is
-connected in the running host: no ticket writes, no sends, no
-postings. They bundle no MCP server and no command — this kit
-pre-configures no MCP servers and ships no connectors file, so an
-external connector present in the running host is not connected
-automatically — and where no tool fills a `~~category` placeholder,
-the user supplies that context.
-
 ## Implementation status
 
 Implemented today: validate-only kit tooling (`internal/kit`), the
-seven roles, the eighteen skills above, full neutral schema
+seven roles, the ten skills above, full neutral schema
 documentation ([schemas/README.md](../schemas/README.md)), and the
 `orchestra` CLI in source
 ([`cmd/agentsync`](../cmd/agentsync/main.go)): `validate`, the
@@ -439,8 +543,9 @@ only, loaded by nothing.
 
 The release pipeline itself is implemented and described below; this
 document asserts nothing about which tags are published today. The
-manual download steps a user without Go follows are the [README
-quick start](../README.md#quick-start).
+manual download steps a user without Go follows are in
+[docs/install.md](install.md#manual-install-release-tarball); the
+README carries only the bootstrap one-liner.
 
 ## Packaging a release bundle locally
 
@@ -629,19 +734,16 @@ Mazagão) covers the repository's authored material: the CLI
 (`cmd/agentsync`, `internal/`), the kit (`AGENTS.base.md`,
 `agentsync.yaml`, `hooks.yaml`, `roles/`, `schemas/`), the
 kit-authored skills, the plugin, the scripts, and the documentation.
-Two categories are **not** relicensed under it and keep their own
-authoritative LICENSE files:
+One category is **not** relicensed under it and keeps its own
+authoritative LICENSE file:
 
 - `skills/no-ai-slop/` — an upstream skill with its own MIT
   LICENSE (Copyright (c) 2026 Peter Yang).
-- the eight product-management skills — each keeps its own
-  Apache-2.0 LICENSE stating the adaptation above the verbatim
-  Apache License 2.0 text.
 
 Packaging preserves this: `scripts/package_orchestra.sh` copies the
 root LICENSE to `kit/LICENSE` (preflight requires it, and it is
 checksummed like every packaged file), and each skill subtree's own
 LICENSE rides along unchanged under `kit/skills/`. Do not add
-material to those subtrees under different terms, and do not reword
-the adaptation notices. The user-facing statement is the
+material to those subtrees under different terms. The user-facing
+statement is the
 [README license section](../README.md#license).

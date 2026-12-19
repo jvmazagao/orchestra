@@ -40,11 +40,14 @@ changed: lint test
 	  echo "gofmt needed in:"; echo "$$out"; exit 1; \
 	fi
 
-## ast-check: opt-in ast-grep rule checks (NOT part of `changed`).
-## Requires the pinned local CLI: run `npm ci` first. No network install
-## happens automatically. Runs the rule tests, then scans the kit's Go
-## sources in cmd/ and internal/ for rule violations.
-## The scan currently fails on purpose: existing Go comments are expected
-## violations, and removing them is a separate cleanup task.
+## ast-check: opt-in policy checks (NOT part of `changed`).
+## The comment policy runs as Go: the fixture tests for
+## internal/commentpolicy and cmd/commentcheck, then a read-only scan of
+## the kit's Go sources in cmd/ and internal/ via
+## `go run ./cmd/commentcheck`. A generic ast-grep lane also runs when
+## YAML rule files exist under rules/ (pinned local CLI: run `npm ci`
+## first); with no rule files it is skipped explicitly and npm is not
+## required. The scan still reports existing Go comments as violations;
+## cleaning them up is a separate task.
 ast-check:
-	@python3 scripts/ast_check_summary.py --ast-grep "$(AST_GREP)"$(if $(AST_CHECK_REPORT), --report "$(AST_CHECK_REPORT)")
+	@python3 scripts/ast_check_summary.py --ast-grep "$(AST_GREP)" --go "$(GO)"$(if $(AST_CHECK_REPORT), --report "$(AST_CHECK_REPORT)")

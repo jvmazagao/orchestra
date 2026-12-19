@@ -2,13 +2,14 @@ package opencodeinstall
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
 
-// specByID returns the fixed role spec for an ID.
 func specByID(t *testing.T, id string) roleSpec {
 	t.Helper()
 	for _, spec := range fixedRoles {
@@ -20,7 +21,6 @@ func specByID(t *testing.T, id string) roleSpec {
 	return roleSpec{}
 }
 
-// flatKeys returns the ordered keys of a rule list.
 func flatKeys(rules []permRule) []string {
 	keys := make([]string, 0, len(rules))
 	for _, rule := range rules {
@@ -29,7 +29,6 @@ func flatKeys(rules []permRule) []string {
 	return keys
 }
 
-// ruleFor returns the rule with the given key.
 func ruleFor(t *testing.T, rules []permRule, key string) permRule {
 	t.Helper()
 	for _, rule := range rules {
@@ -41,7 +40,6 @@ func ruleFor(t *testing.T, rules []permRule, key string) permRule {
 	return permRule{}
 }
 
-// asNested returns a rule's value as nested rules, failing for flat values.
 func asNested(t *testing.T, rule permRule) []permRule {
 	t.Helper()
 	nested, ok := rule.value.([]permRule)
@@ -51,7 +49,6 @@ func asNested(t *testing.T, rule permRule) []permRule {
 	return nested
 }
 
-// asFlat returns a rule's value as a flat permission string.
 func asFlat(t *testing.T, rule permRule) string {
 	t.Helper()
 	flat, ok := rule.value.(string)
@@ -124,8 +121,24 @@ func TestPermissionsMaestro(t *testing.T) {
 	if got := asFlat(t, ruleFor(t, rules, "edit")); got != permDeny {
 		t.Errorf("maestro edit = %q, want deny (maestro delegates, never edits)", got)
 	}
-	if got := asFlat(t, ruleFor(t, rules, "shell")); got != permAsk {
-		t.Errorf("maestro shell = %q, want ask", got)
+	shell := asNested(t, ruleFor(t, rules, "shell"))
+	if got := asFlat(t, ruleFor(t, shell, "*")); got != permAsk {
+		t.Errorf("maestro shell base = %q, want ask (the Git/PR allows are narrow carve-outs on top of it)", got)
+	}
+	wantShellKeys := append([]string{"*"}, maestroShellAllowedCommands...)
+	wantShellKeys = append(wantShellKeys, maestroShellDeniedCommands...)
+	if got := flatKeys(shell); !equalStrings(got, wantShellKeys) {
+		t.Errorf("maestro shell order = %v, want the base ask, the allows, then the denies last (%v)", got, wantShellKeys)
+	}
+	for _, cmd := range maestroShellAllowedCommands {
+		if got := asFlat(t, ruleFor(t, shell, cmd)); got != permAllow {
+			t.Errorf("maestro shell %q = %q, want allow", cmd, got)
+		}
+	}
+	for _, cmd := range maestroShellDeniedCommands {
+		if got := asFlat(t, ruleFor(t, shell, cmd)); got != permDeny {
+			t.Errorf("maestro shell %q = %q, want deny (the denies follow the allows, and the last match wins)", cmd, got)
+		}
 	}
 	if got := asFlat(t, ruleFor(t, rules, "question")); got != permAllow {
 		t.Errorf("maestro question = %q, want allow", got)
@@ -140,8 +153,8 @@ func TestPermissionsMaestro(t *testing.T) {
 	}
 
 	skill := asNested(t, ruleFor(t, rules, "skill"))
-	if got := flatKeys(skill); !equalStrings(got, []string{"*", SkillContextTask, SkillCompetitiveBrief, SkillMetricsReview, SkillProductBrainstorming, SkillRoadmapUpdate, SkillSprintPlanning, SkillStakeholderUpdate, SkillSynthesizeResearch, SkillWriteSpec, SkillCommitPR}) {
-		t.Errorf("maestro skill rules = %v, want context-task, the eight product-management skills, and commit-pr granted", got)
+	if got := flatKeys(skill); !equalStrings(got, []string{"*", SkillContextTask, SkillCommitPR}) {
+		t.Errorf("maestro skill rules = %v, want context-task and commit-pr granted", got)
 	}
 	if got := asFlat(t, ruleFor(t, skill, "*")); got != permDeny {
 		t.Errorf("maestro skill base = %q, want deny (no accidental skill grants)", got)
@@ -164,6 +177,68 @@ func TestPermissionsMaestro(t *testing.T) {
 	}
 }
 
+// TestMaestroShellListsPinTheNarrowGitPRSet pins the literal command
+// lists non-circularly: exactly the eight task-scoped Git/PR commands
+// are allowed, exactly their dangerous forms are denied, every deny
+// refines an allowed command rather than gating something new, and
+// nothing else appears anywhere in the lists — wrappers, workflow
+// runners, and unlisted git subcommands stay on the broad ask base.
+func TestMaestroShellListsPinTheNarrowGitPRSet(t *testing.T) {
+	wantAllowed := []string{
+		"git status *",
+		"git diff *",
+		"git log *",
+		"git switch -c *",
+		"git add *",
+		"git commit *",
+		"git push *",
+		"gh pr create *",
+	}
+	if !equalStrings(maestroShellAllowedCommands, wantAllowed) {
+		t.Errorf("allowed commands = %v, want exactly %v", maestroShellAllowedCommands, wantAllowed)
+	}
+	wantDenied := []string{
+		"git push --force *",
+		"git push --force-with-lease *",
+		"git push -f *",
+		"git push --mirror *",
+		"git push --delete *",
+		"git push --no-verify *",
+		"git commit --amend *",
+		"git commit --no-verify *",
+	}
+	if !equalStrings(maestroShellDeniedCommands, wantDenied) {
+		t.Errorf("denied commands = %v, want exactly %v", maestroShellDeniedCommands, wantDenied)
+	}
+	allowedBare := map[string]bool{}
+	for _, cmd := range maestroShellAllowedCommands {
+		allowedBare[strings.TrimSuffix(cmd, " *")] = true
+	}
+	for _, cmd := range maestroShellDeniedCommands {
+		refines := false
+		for bare := range allowedBare {
+			if strings.HasPrefix(cmd, bare+" ") {
+				refines = true
+				break
+			}
+		}
+		if !refines {
+			t.Errorf("denied %q does not refine an allowed command; the base ask already covers it", cmd)
+		}
+	}
+	allCommands := append(append([]string{}, maestroShellAllowedCommands...), maestroShellDeniedCommands...)
+	for _, absent := range []string{
+		"git *", "gh *", "*",
+		"git checkout *", "git reset *", "git clean *", "git branch -d *", "git branch -D *",
+		"gh run *", "gh workflow *", "gh pr merge *", "gh pr edit *",
+		"make *", "go *", "git wrapper *",
+	} {
+		if contains(allCommands, absent) {
+			t.Errorf("command lists include %q; it must stay on the broad ask base", absent)
+		}
+	}
+}
+
 func TestPermissionsRangerDesignerIdenticalAndBare(t *testing.T) {
 	for _, id := range []string{RoleRanger, RoleDesigner} {
 		spec := specByID(t, id)
@@ -178,18 +253,13 @@ func TestPermissionsRangerDesignerIdenticalAndBare(t *testing.T) {
 		if got := asFlat(t, ruleFor(t, read, "*.env")); got != permAsk {
 			t.Errorf("%s read .env = %q, want ask preserved", id, got)
 		}
-		// fixtureAgentsyncYAML now lists fast among shell's tiers —
-		// the fast builder's claim — but the tier map is
-		// validate-only and grants nothing by itself: the generated
-		// permissions still deny these two fast-tier roles shell
-		// outright.
+
 		for _, key := range []string{"edit", "shell", "webfetch", "websearch", "subagent", "question", "todowrite"} {
 			if got := asFlat(t, ruleFor(t, rules, key)); got != permDeny {
 				t.Errorf("%s %s = %q, want deny", id, key, got)
 			}
 		}
-		// Designer must never receive the react or go skills: react is a
-		// stack skill, not the design-system skill its role references.
+
 		skillRule := ruleFor(t, rules, "skill")
 		if _, isNested := skillRule.value.([]permRule); isNested {
 			t.Errorf("%s skill rules are nested; want a flat deny with no grants", id)
@@ -206,15 +276,57 @@ func TestPermissionsBuilder(t *testing.T) {
 	spec := specByID(t, RoleBuilder)
 	rules := permissionsFor(spec)
 
+	// The builder's edit keeps its broad approval-gated base, adds
+	// the narrow temporary-directory allows, and re-states the .env
+	// posture AFTER those — the last matching entry wins, and V2's
+	// "*" matches "/", so an absolute path under a temporary
+	// directory still hits the "*.env" patterns.
+	tempKeys := tempDirAllowKeys()
 	edit := asNested(t, ruleFor(t, rules, "edit"))
-	if got := flatKeys(edit); !equalStrings(got, []string{"*"}) {
-		t.Errorf("builder edit rules = %v, want only a base ask", got)
+	wantEditKeys := append([]string{"*"}, tempKeys...)
+	wantEditKeys = append(wantEditKeys, "*.env", "*.env.*", "*.env.example")
+	if got := flatKeys(edit); !equalStrings(got, wantEditKeys) {
+		t.Errorf("builder edit rules = %v, want base ask, the temporary-directory allows, then the .env posture last (%v)", got, wantEditKeys)
 	}
 	if got := asFlat(t, ruleFor(t, edit, "*")); got != permAsk {
 		t.Errorf("builder edit.* = %q, want ask", got)
 	}
+	for _, key := range tempKeys {
+		if got := asFlat(t, ruleFor(t, edit, key)); got != permAllow {
+			t.Errorf("builder edit %q = %q, want allow (the user-requested temporary output)", key, got)
+		}
+	}
+	if got := asFlat(t, ruleFor(t, edit, "*.env")); got != permAsk {
+		t.Errorf("builder edit .env = %q, want ask preserved after the temporary allows", got)
+	}
+	if got := asFlat(t, ruleFor(t, edit, "*.env.*")); got != permAsk {
+		t.Errorf("builder edit .env.* = %q, want ask preserved after the temporary allows", got)
+	}
+	if got := asFlat(t, ruleFor(t, edit, "*.env.example")); got != permAllow {
+		t.Errorf("builder edit .env.example = %q, want allow preserved after the temporary allows", got)
+	}
+
+	// The narrow outside-the-project exception: a broad deny first,
+	// then allows for exactly the canonical temporary directories.
+	// Nothing else outside the working directory opens up.
+	external := asNested(t, ruleFor(t, rules, "external_directory"))
+	wantExtKeys := append([]string{"*"}, tempKeys...)
+	if got := flatKeys(external); !equalStrings(got, wantExtKeys) {
+		t.Errorf("builder external_directory rules = %v, want the base deny then the temporary-directory allows (%v)", got, wantExtKeys)
+	}
+	if got := asFlat(t, ruleFor(t, external, "*")); got != permDeny {
+		t.Errorf("builder external_directory base = %q, want deny", got)
+	}
+	for _, key := range tempKeys {
+		if got := asFlat(t, ruleFor(t, external, key)); got != permAllow {
+			t.Errorf("builder external_directory %q = %q, want allow", key, got)
+		}
+	}
+
+	// The temporary exception grants no shell: the builder's shell
+	// stays the single broad ask it always was.
 	if got := asFlat(t, ruleFor(t, rules, "shell")); got != permAsk {
-		t.Errorf("builder shell = %q, want ask (approval-gated, filesystem-only; never verification)", got)
+		t.Errorf("builder shell = %q, want ask (approval-gated, filesystem-only; never verification, and never granted for the temporary directories)", got)
 	}
 	skill := asNested(t, ruleFor(t, rules, "skill"))
 	if got := flatKeys(skill); !equalStrings(got, []string{"*", SkillReact, SkillPython, SkillGo, SkillNoAISlop}) {
@@ -230,6 +342,101 @@ func TestPermissionsBuilder(t *testing.T) {
 		if got := asFlat(t, ruleFor(t, rules, key)); got != permDeny {
 			t.Errorf("builder %s = %q, want deny", key, got)
 		}
+	}
+}
+
+// TestBuilderTempDirCandidatesNeverCarryUnexpandedVariables keeps the
+// builder's exception host-honest: the runtime expands os.TempDir
+// before this package ever sees it, so a candidate must never be the
+// literal "$TMPDIR" string, which would match no real path.
+func TestBuilderTempDirCandidatesNeverCarryUnexpandedVariables(t *testing.T) {
+	candidates := builderTempDirCandidates()
+	if len(candidates) == 0 {
+		t.Fatal("no temporary-directory candidates; the builder exception would silently vanish")
+	}
+	if !contains(candidates, os.TempDir()) {
+		t.Errorf("candidates = %v, want the runtime's os.TempDir() %q among them", candidates, os.TempDir())
+	}
+	for _, candidate := range candidates {
+		if candidate == "" {
+			t.Errorf("empty temporary-directory candidate")
+			continue
+		}
+		if strings.Contains(candidate, "$") {
+			t.Errorf("candidate %q carries an unexpanded variable reference; the runtime already expands os.TempDir", candidate)
+		}
+	}
+}
+
+// TestCanonicalTempDirsBestEffort pins the canonicalization contract
+// with inputs the test controls, so nothing here assumes a specific
+// host: empty and root candidates yield nothing (no "/" fallback), a
+// real directory canonicalizes through EvalSymlinks where that
+// succeeds and to its cleaned absolute form otherwise, duplicates
+// expressed differently collapse to one entry, unresolved candidates
+// are kept rather than dropped, and order is first-seen.
+func TestCanonicalTempDirsBestEffort(t *testing.T) {
+	if got := canonicalTempDirs(""); len(got) != 0 {
+		t.Errorf("empty candidate yielded %v, want none", got)
+	}
+	if got := canonicalTempDirs("/"); len(got) != 0 {
+		t.Errorf("the root yielded %v, want none — there is no / fallback", got)
+	}
+
+	dir := t.TempDir()
+	want := filepath.Clean(dir)
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		want = filepath.Clean(resolved)
+	}
+	if got := canonicalTempDirs(dir); len(got) != 1 || got[0] != want {
+		t.Errorf("canonicalTempDirs(%q) = %v, want exactly [%q]: EvalSymlinks where it succeeds, the cleaned absolute form otherwise", dir, got, want)
+	}
+
+	messy := filepath.Join(dir, "x", "..")
+	if got := canonicalTempDirs(dir, dir+"/.", messy); len(got) != 1 || got[0] != want {
+		t.Errorf("differently expressed duplicates did not collapse: %v, want exactly [%q]", got, want)
+	}
+
+	a := filepath.Join(dir, "a")
+	b := filepath.Join(dir, "b")
+	if got := canonicalTempDirs(a, b, a); !equalStrings(got, []string{a, b}) {
+		t.Errorf("canonicalTempDirs(%q, %q, %q) = %v, want [%q %q]: unresolved candidates are kept, duplicates collapse, order is first-seen", a, b, a, got, a, b)
+	}
+}
+
+// TestTempDirAllowKeysEndAtDirectoryBoundaries pins the emitted
+// resource patterns against the canonical directories they come
+// from — each key ends at the directory boundary with "/*", covers
+// only paths under the directory, never the root, never an
+// unexpanded variable, and never a duplicate.
+func TestTempDirAllowKeysEndAtDirectoryBoundaries(t *testing.T) {
+	dirs := canonicalTempDirs(builderTempDirCandidates()...)
+	keys := tempDirAllowKeys()
+	if len(keys) == 0 {
+		t.Fatal("no temporary-directory keys; the builder exception would silently vanish")
+	}
+	want := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		want = append(want, filepath.ToSlash(dir)+"/*")
+	}
+	if !equalStrings(keys, want) {
+		t.Errorf("tempDirAllowKeys = %v, want the boundary form %v", keys, want)
+	}
+	seen := map[string]bool{}
+	for _, key := range keys {
+		if !strings.HasSuffix(key, "/*") {
+			t.Errorf("key %q does not end at the directory boundary", key)
+		}
+		if key == "/*" {
+			t.Errorf("key %q is a root fallback; there is no / fallback", key)
+		}
+		if strings.Contains(key, "$") {
+			t.Errorf("key %q carries an unexpanded variable reference", key)
+		}
+		if seen[key] {
+			t.Errorf("duplicate key %q", key)
+		}
+		seen[key] = true
 	}
 }
 
@@ -280,11 +487,7 @@ func TestPermissionsResearcher(t *testing.T) {
 			t.Errorf("researcher skill %s = %q, want allow", id, got)
 		}
 	}
-	// edit is a runtime ask gate — the paper workflow's own file
-	// writes, never a source-code edit. The role text carries that
-	// restriction and pre-approves the draft workflow itself (no
-	// additional conversational question per draft access); this
-	// permission keeps the gate every write still passes through.
+
 	edit := asNested(t, ruleFor(t, rules, "edit"))
 	if got := flatKeys(edit); !equalStrings(got, []string{"*"}) {
 		t.Errorf("researcher edit rules = %v, want only a base ask", got)
@@ -306,9 +509,6 @@ func TestPermissionsScout(t *testing.T) {
 	spec := specByID(t, RoleScout)
 	rules := permissionsFor(spec)
 
-	// The zero-skill maestro child: web access with an
-	// approval-gated shell, reading with the .env posture, and no
-	// grants anywhere else.
 	for _, key := range []string{"glob", "grep", "webfetch", "websearch"} {
 		if got := asFlat(t, ruleFor(t, rules, key)); got != permAllow {
 			t.Errorf("scout %s = %q, want allow", key, got)
@@ -338,9 +538,6 @@ func TestPermissionsValidator(t *testing.T) {
 	spec := specByID(t, RoleValidator)
 	rules := permissionsFor(spec)
 
-	// The zero-skill verification child: an approval-gated shell,
-	// reading with the .env posture, and no grants anywhere else —
-	// no web, no edit, no delegation, no question.
 	for _, key := range []string{"glob", "grep"} {
 		if got := asFlat(t, ruleFor(t, rules, key)); got != permAllow {
 			t.Errorf("validator %s = %q, want allow", key, got)
@@ -366,15 +563,6 @@ func TestPermissionsValidator(t *testing.T) {
 	}
 }
 
-// TestPermissionsResearcherWritesStayScoped pins the paper workflow's
-// carve-outs against every other role: only the researcher gains
-// edit ask and external_directory ask. The scout — the read-only
-// investigation child — the validator — the verification child — and
-// every other role keep both denied, so the workflow's writes never
-// leak into maestro's delegation tree or any other agent's posture.
-// The asks are runtime gates and stay asks: the role's draft-workflow
-// pre-approval removes only the extra conversational question, never
-// the gate itself.
 func TestPermissionsResearcherWritesStayScoped(t *testing.T) {
 	for _, id := range []string{RoleMaestro, RoleRanger, RoleDesigner, RoleScout, RoleValidator} {
 		rules := permissionsFor(specByID(t, id))
@@ -382,33 +570,27 @@ func TestPermissionsResearcherWritesStayScoped(t *testing.T) {
 			t.Errorf("%s edit = %q, want deny (only builder and the researcher write)", id, got)
 		}
 		if got := asFlat(t, ruleFor(t, rules, "external_directory")); got != permDeny {
-			t.Errorf("%s external_directory = %q, want deny (only the researcher's draft lives outside)", id, got)
+			t.Errorf("%s external_directory = %q, want deny (only the researcher's draft and the builder's user-requested temporary output live outside)", id, got)
 		}
 	}
 }
 
-// TestGuardrailsTextStatesExternalDirectoryException pins the shared
-// guardrails wording to the permission policy it describes: the
-// default is a deny for every role, and the researcher's ask
-// exception — the interim draft outside the working directory, every
-// access passing through the runtime ask gate — is stated rather
-// than contradicted. The "ask" rules bullet now states the runtime
-// gate itself — the runtime applies ask and every prompt it raises
-// is honored — which is the gate every researcher draft access
-// still passes through, even though the role text pre-approves the
-// draft workflow itself and adds no conversational question of its
-// own. The guardrails bytes are shared with the frozen legacy
-// migration fingerprint (recomposed from the same const), so a
-// wording change here moves that fingerprint: this change is
-// deliberate, and this test pins the wording as it now stands.
 func TestGuardrailsTextStatesExternalDirectoryException(t *testing.T) {
 	if !strings.Contains(guardrailsText, `"external_directory" access is denied for every role except the
-  researcher`) {
-		t.Error("guardrails no longer state the external_directory default with the researcher exception")
+  researcher and a narrow builder exception`) {
+		t.Error("guardrails no longer state the external_directory default with the researcher and builder exceptions")
 	}
-	if !strings.Contains(guardrailsText, `the researcher's "external_directory" rule is
-  "ask"`) {
+	if !strings.Contains(guardrailsText, `the researcher's "external_directory" rule is "ask", so
+  every access outside the working directory requires explicit
+  user approval.`) {
 		t.Error("guardrails no longer state the researcher's external_directory ask")
+	}
+	if !strings.Contains(guardrailsText, `The builder alone carries static allows for the
+  machine's global temporary directories`) {
+		t.Error("guardrails no longer state the builder temporary-directory exception")
+	}
+	if !strings.Contains(guardrailsText, `no write-only sandbox`) {
+		t.Error("guardrails no longer state the builder exception is not a write-only sandbox")
 	}
 	if !strings.Contains(guardrailsText, `The runtime applies "ask" rules and every prompt they raise is
   honored, never bypassed or presumed answered.`) {
@@ -416,14 +598,30 @@ func TestGuardrailsTextStatesExternalDirectoryException(t *testing.T) {
 	}
 }
 
-// TestGuardrailsTextStatesPersistedApprovalLimit pins the replaced
-// "ask" bullet's own limits: a persisted approval the host
-// recognizes ("Allow always") for a call the role's own text
-// authorizes adds no redundant conversational question, a stricter
-// effective rule still requiring approval for each use keeps
-// asking, and a task's authorization never converts an "ask" rule
-// into "allow". The maestro shell rule stays a flat ask with no
-// command-level allows: no Git/PR allowlist is generated.
+// TestGuardrailsDriftIsDeliberateAndLegacyFrozen pins the split
+// itself: the live guardrails carry the builder exception while the
+// frozen legacy half keeps the pre-exception wording byte-for-byte,
+// because the legacy researcher snapshot composes through the frozen
+// half and must keep matching researcher files older kits wrote.
+func TestGuardrailsDriftIsDeliberateAndLegacyFrozen(t *testing.T) {
+	if !strings.Contains(legacyGuardrailsText, `"external_directory" access is denied for every role except the
+  researcher, whose research-paper workflow keeps its interim draft
+  outside the project`) {
+		t.Error("the frozen legacy guardrails no longer hold the pre-exception external_directory wording")
+	}
+	if strings.Contains(legacyGuardrailsText, "temporary directories") || strings.Contains(legacyGuardrailsText, "write-only sandbox") || strings.Contains(legacyGuardrailsText, `Narrow "allow" entries`) {
+		t.Error("the frozen legacy guardrails drifted into the current wording")
+	}
+	if strings.Contains(guardrailsText, `"external_directory" access is denied for every role except the
+  researcher, whose research-paper workflow keeps its interim draft
+  outside the project`) {
+		t.Error("the live guardrails still carry the pre-exception wording")
+	}
+	if guardrailsText == legacyGuardrailsText {
+		t.Error("the live and legacy guardrails texts are identical; the drift is deliberate or the exception never landed")
+	}
+}
+
 func TestGuardrailsTextStatesPersistedApprovalLimit(t *testing.T) {
 	if !strings.Contains(guardrailsText, `Where the host
   recognizes a persisted approval (an "Allow always" choice) for a
@@ -444,18 +642,29 @@ func TestGuardrailsTextStatesPersistedApprovalLimit(t *testing.T) {
 		t.Error("guardrails still carry the unconditional per-use ask wording")
 	}
 
-	// The maestro shell rule stays a flat ask — no command-level
-	// carve-outs are generated for Git/PR or anything else.
-	shell := ruleFor(t, permissionsFor(specByID(t, RoleMaestro)), "shell")
-	if _, isNested := shell.value.([]permRule); isNested {
-		t.Fatalf("maestro shell rule is nested with command allows, want a flat ask")
+	shell := asNested(t, ruleFor(t, permissionsFor(specByID(t, RoleMaestro)), "shell"))
+	if got := asFlat(t, ruleFor(t, shell, "*")); got != permAsk {
+		t.Fatalf("maestro shell base = %q, want ask (a broad allow would make the persisted-approval wording above a lie)", got)
 	}
-	if got := asFlat(t, shell); got != permAsk {
-		t.Errorf("maestro shell = %q, want a flat ask with no command allows", got)
+	for _, nested := range shell {
+		effect, ok := nested.value.(string)
+		if !ok {
+			t.Fatalf("maestro shell rule %q is not flat", nested.key)
+		}
+		if effect == permAllow {
+			if nested.key == "*" || nested.key == "git *" || nested.key == "gh *" {
+				t.Errorf("maestro shell allow %q is a broad wildcard, want narrow literal command patterns", nested.key)
+			}
+			if !strings.HasPrefix(nested.key, "git ") && !strings.HasPrefix(nested.key, "gh ") {
+				t.Errorf("maestro shell allow %q is not a Git/PR command pattern", nested.key)
+			}
+			if !strings.HasSuffix(nested.key, " *") {
+				t.Errorf("maestro shell allow %q does not end in the \" *\" command wildcard", nested.key)
+			}
+		}
 	}
 }
 
-// testRole builds a minimal roleDoc for composition tests.
 func testRole(id, body string) *roleDoc {
 	return &roleDoc{
 		Path:        "roles/" + id + ".md",
@@ -487,13 +696,13 @@ func TestAgentMarkdownFrontmatterOrderAndFields(t *testing.T) {
 		if !strings.Contains(front, "model: "+model) {
 			t.Errorf("role %s: explicit model choice %q missing from frontmatter", spec.id, model)
 		}
-		// No neutral kit role fields leak into the agent frontmatter.
+
 		for _, banned := range []string{"name:", "model_tier:", "capabilities:", "skills:"} {
 			if strings.Contains(front, banned) {
 				t.Errorf("role %s: frontmatter leaks neutral kit field %q", spec.id, banned)
 			}
 		}
-		// The emitted YAML must round-trip with the intended values.
+
 		var decoded map[string]any
 		if err := yaml.Unmarshal([]byte(front), &decoded); err != nil {
 			t.Fatalf("role %s: frontmatter does not parse: %v", spec.id, err)
@@ -504,21 +713,16 @@ func TestAgentMarkdownFrontmatterOrderAndFields(t *testing.T) {
 		if got := decoded["model"]; got != model {
 			t.Errorf("role %s: decoded model = %v, want %q", spec.id, got, model)
 		}
-		// OpenCode V2 permissions are an ORDERED LIST of
-		// {action, resource, effect} entries; a nested action mapping
-		// is not valid V2.
+
 		perms := decodePermissionList(t, content)
 		if len(perms) == 0 {
 			t.Fatalf("role %s: permissions list is empty", spec.id)
 		}
-		// The broad base deny is the FIRST entry: with ordered rules
-		// the last match wins, so the default comes first and every
-		// carve-out follows it.
+
 		if a, r, e := perms[0][0], perms[0][1], perms[0][2]; a != "*" || r != "*" || e != permDeny {
 			t.Errorf("role %s: first entry = {%s %s %s}, want the broad base deny first", spec.id, a, r, e)
 		}
-		// Every action stays inside the closed set; nothing can smuggle
-		// a capability in through an unknown action ID.
+
 		knownActions := map[string]bool{"*": true}
 		for _, id := range actionIDs {
 			knownActions[id] = true
@@ -528,8 +732,7 @@ func TestAgentMarkdownFrontmatterOrderAndFields(t *testing.T) {
 				t.Errorf("role %s: permissions entry %d has unknown action %q", spec.id, i, entry[0])
 			}
 		}
-		// The read group flattens in child order: broad allow first,
-		// then the .env ask posture, then the .env.example allow.
+
 		wantRead := [][3]string{
 			{"read", "*", permAllow},
 			{"read", "*.env", permAsk},
@@ -539,28 +742,58 @@ func TestAgentMarkdownFrontmatterOrderAndFields(t *testing.T) {
 		if got := entriesForAction(perms, "read"); !equalTriples(got, wantRead) {
 			t.Errorf("role %s: read entries = %v, want %v", spec.id, got, wantRead)
 		}
-		// external_directory is flatly denied for every role except the
-		// researcher, whose research-paper workflow keeps its interim
-		// draft outside the working directory; the researcher's is a
-		// flat ask.
+
 		wantExt := [][3]string{{"external_directory", "*", permDeny}}
 		if spec.id == RoleResearcher {
 			wantExt = [][3]string{{"external_directory", "*", permAsk}}
 		}
+		if spec.id == RoleBuilder {
+			// The narrow exception: broad deny first, then the
+			// canonical temporary-directory boundaries in order.
+			for _, key := range tempDirAllowKeys() {
+				wantExt = append(wantExt, [3]string{"external_directory", key, permAllow})
+			}
+		}
 		if got := entriesForAction(perms, "external_directory"); !equalTriples(got, wantExt) {
 			t.Errorf("role %s: external_directory entries = %v, want %v", spec.id, got, wantExt)
 		}
-		// edit is a flat deny everywhere except the two writing roles:
-		// builder for its task's files, researcher for its research
-		// artifacts — both an approval-gated ask, never an allow.
+
 		wantEdit := [][3]string{{"edit", "*", permDeny}}
-		if spec.id == RoleBuilder || spec.id == RoleResearcher {
+		switch {
+		case spec.id == RoleBuilder:
+			wantEdit = [][3]string{{"edit", "*", permAsk}}
+			for _, key := range tempDirAllowKeys() {
+				wantEdit = append(wantEdit, [3]string{"edit", key, permAllow})
+			}
+			wantEdit = append(wantEdit,
+				[3]string{"edit", "*.env", permAsk},
+				[3]string{"edit", "*.env.*", permAsk},
+				[3]string{"edit", "*.env.example", permAllow},
+			)
+		case spec.id == RoleResearcher:
 			wantEdit = [][3]string{{"edit", "*", permAsk}}
 		}
 		if got := entriesForAction(perms, "edit"); !equalTriples(got, wantEdit) {
 			t.Errorf("role %s: edit entries = %v, want %v", spec.id, got, wantEdit)
 		}
-		// Web access is researcher-and-scout-only.
+
+		wantShell := [][3]string{{"shell", "*", permDeny}}
+		switch {
+		case spec.id == RoleMaestro:
+			wantShell = [][3]string{{"shell", "*", permAsk}}
+			for _, cmd := range maestroShellAllowedCommands {
+				wantShell = append(wantShell, [3]string{"shell", cmd, permAllow})
+			}
+			for _, cmd := range maestroShellDeniedCommands {
+				wantShell = append(wantShell, [3]string{"shell", cmd, permDeny})
+			}
+		case spec.id == RoleBuilder || spec.id == RoleResearcher || spec.id == RoleScout || spec.id == RoleValidator:
+			wantShell = [][3]string{{"shell", "*", permAsk}}
+		}
+		if got := entriesForAction(perms, "shell"); !equalTriples(got, wantShell) {
+			t.Errorf("role %s: shell entries = %v, want %v", spec.id, got, wantShell)
+		}
+
 		wantWeb := permDeny
 		if spec.id == RoleResearcher || spec.id == RoleScout {
 			wantWeb = permAllow
@@ -570,8 +803,7 @@ func TestAgentMarkdownFrontmatterOrderAndFields(t *testing.T) {
 				t.Errorf("role %s: %s entries = %v, want a flat %s", spec.id, action, got, wantWeb)
 			}
 		}
-		// todowrite is maestro-only: exactly one broad entry, an
-		// allow for maestro and an explicit deny for every other role.
+
 		wantTodo := permDeny
 		if spec.id == RoleMaestro {
 			wantTodo = permAllow
@@ -579,9 +811,7 @@ func TestAgentMarkdownFrontmatterOrderAndFields(t *testing.T) {
 		if got := entriesForAction(perms, "todowrite"); !equalTriples(got, [][3]string{{"todowrite", "*", wantTodo}}) {
 			t.Errorf("role %s: todowrite entries = %v, want a flat %s", spec.id, got, wantTodo)
 		}
-		// Subagents are maestro-only, as an allowlist group that
-		// covers ranger/designer/builder/scout/validator — never the
-		// independent global researcher.
+
 		wantSubagent := [][3]string{{"subagent", "*", permDeny}}
 		if spec.id == RoleMaestro {
 			wantSubagent = [][3]string{
@@ -611,10 +841,7 @@ func TestAgentMarkdownBodyComposition(t *testing.T) {
 	if !strings.Contains(content, "## Boundaries enforced by this agent file") {
 		t.Error("agent body does not contain the guardrails section")
 	}
-	// Skills are copied as assets, never injected into agent bodies, and
-	// AGENTS.base.md is not composed into the body (its verification
-	// section conflicts with the roles that run no verification: the
-	// no-shell subagents and the builder's filesystem-only shell).
+
 	for _, banned := range []string{"MARKER-SKILL", "MARKER-BASE", "make fmt", "make changed"} {
 		if strings.Contains(content, banned) {
 			t.Errorf("agent body contains %q, which must never be composed in", banned)
@@ -625,11 +852,6 @@ func TestAgentMarkdownBodyComposition(t *testing.T) {
 	}
 }
 
-// TestLegacyResearcherMarkdownMatchesFrozenSubagentComposition locks
-// the migration fingerprint's shape: the frozen composition is a
-// subagent researcher with the former permission set — web allow,
-// approval-gated shell, no skills, no question — under a variable
-// model line, in the same file shape every generated agent uses.
 func TestLegacyResearcherMarkdownMatchesFrozenSubagentComposition(t *testing.T) {
 	const model = "provider/m-legacyresearcher"
 	content, err := legacyResearcherMarkdown(model)
@@ -685,8 +907,11 @@ func TestLegacyResearcherMarkdownMatchesFrozenSubagentComposition(t *testing.T) 
 	if !strings.Contains(content, "You research sources. Maestro triggers you") {
 		t.Error("legacy composition does not carry the frozen former role body")
 	}
-	if !strings.HasSuffix(content, guardrailsText) {
-		t.Error("legacy composition does not end with the exact guardrails text")
+	if !strings.HasSuffix(content, legacyGuardrailsText) {
+		t.Error("legacy composition does not end with the frozen legacy guardrails text")
+	}
+	if strings.HasSuffix(content, guardrailsText) {
+		t.Error("legacy composition picked up the live guardrails text; the frozen snapshot must not carry the builder exception")
 	}
 }
 
@@ -706,8 +931,6 @@ func TestNormalizeBody(t *testing.T) {
 	}
 }
 
-// frontmatterBlock returns the YAML text between the opening and closing
-// --- lines of a composed agent file.
 func frontmatterBlock(content string) (string, error) {
 	if !strings.HasPrefix(content, "---\n") {
 		return "", errors.New("missing leading --- line")
@@ -720,11 +943,6 @@ func frontmatterBlock(content string) (string, error) {
 	return rest[:i+1], nil
 }
 
-// decodePermissionList decodes a composed agent file into the ordered
-// {action, resource, effect} triples of its frontmatter permissions
-// list — the only form OpenCode V2 supports. It fails the test when the
-// frontmatter does not parse, when permissions is not a list, or when any
-// entry is not exactly the three non-empty string fields.
 func decodePermissionList(t *testing.T, content string) [][3]string {
 	t.Helper()
 	front, err := frontmatterBlock(content)
@@ -756,9 +974,6 @@ func decodePermissionList(t *testing.T, content string) [][3]string {
 	return triples
 }
 
-// entriesForAction returns the ordered entries of one action from a
-// decoded permissions list, so tests can assert exact rules instead of
-// weak substring matches.
 func entriesForAction(perms [][3]string, action string) [][3]string {
 	var out [][3]string
 	for _, entry := range perms {
@@ -781,8 +996,6 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-// equalTriples compares two ordered lists of {action, resource, effect}
-// triples.
 func equalTriples(a, b [][3]string) bool {
 	if len(a) != len(b) {
 		return false

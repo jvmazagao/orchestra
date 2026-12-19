@@ -1,25 +1,5 @@
 package main
 
-// The uninstall commands: "orchestra uninstall opencode --global",
-// "orchestra uninstall claude --global", and "orchestra uninstall cli"
-// — the reverse surfaces of the installers and the updater, each
-// opt-in, single-target, and backup-only: recorded agent files (or the
-// one managed command link) are MOVED into a unique backup directory,
-// never deleted, and nothing else on the machine is ever read for
-// changes or written — no skills, no plugins, no configuration, no
-// prior backups, no PATH, no shell startup files, and never Claude
-// Code's settings.json.
-//
-// Every real run is confirmed by a human on the terminal: the plan is
-// printed in full first, and only the literal word "yes" proceeds —
-// anything else, including a ctrl-d, cancels with exit 0, none of
-// THIS run's writes applied (the interactive menu can reach these
-// handlers after earlier operations already wrote, so no claim is
-// ever made about the whole session). A dry run prints the same plan
-// and writes nothing, no terminal needed. Exit codes: 0 success, no-op,
-// or cancellation; 1 any refusal or operational failure; 2 usage
-// error.
-
 import (
 	"bufio"
 	"errors"
@@ -35,8 +15,6 @@ import (
 	"agentkit/internal/uninstall"
 )
 
-// runUninstall handles "orchestra uninstall <target>": exactly one
-// target per invocation, exactly one of the three uninstall surfaces.
 func runUninstall(args []string) int {
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, usageText)
@@ -48,8 +26,7 @@ func runUninstall(args []string) int {
 		fs := flag.NewFlagSet("uninstall "+target, flag.ExitOnError)
 		global := fs.Bool("global", false, "required: uninstall from the harness's global / user-level configuration only")
 		dryRun := fs.Bool("dry-run", false, "print the full plan and write nothing")
-		// ExitOnError exits the process on a parse error, so Parse
-		// never returns a non-nil error here.
+
 		_ = fs.Parse(args[1:])
 		if fs.NArg() != 0 {
 			fmt.Fprintf(os.Stderr, "orchestra uninstall %s: unexpected argument %q\n", target, fs.Arg(0))
@@ -67,8 +44,7 @@ func runUninstall(args []string) int {
 	case "cli":
 		fs := flag.NewFlagSet("uninstall cli", flag.ExitOnError)
 		dryRun := fs.Bool("dry-run", false, "print the full plan and write nothing")
-		// ExitOnError exits the process on a parse error, so Parse
-		// never returns a non-nil error here.
+
 		_ = fs.Parse(args[1:])
 		if fs.NArg() != 0 {
 			fmt.Fprintf(os.Stderr, "orchestra uninstall cli: unexpected argument %q\n", fs.Arg(0))
@@ -82,16 +58,8 @@ func runUninstall(args []string) int {
 	}
 }
 
-// uninstallConfirm asks the user to confirm one uninstall plan whose
-// summary text is prompt. The CLI implementation reads a literal "yes"
-// from the terminal; the interactive menu substitutes its huh confirm.
-// An error is an operational failure (exit 1); (false, nil) is a clean
-// cancellation (exit 0, nothing written).
 type uninstallConfirm func(prompt string) (bool, error)
 
-// uninstallHarness runs one harness uninstall: Prepare computes and
-// describes everything read-only, the plan prints in full, the confirm
-// seam asks, and Apply re-verifies the world before the first rename.
 func uninstallHarness(target string, dryRun bool, confirm uninstallConfirm) int {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -129,9 +97,7 @@ func uninstallHarness(target string, dryRun bool, confirm uninstallConfirm) int 
 		return 1
 	}
 	if !confirmed {
-		// The interactive menu reaches this handler too, so the line
-		// scopes the claim to THIS operation — earlier completed menu
-		// operations keep their writes.
+
 		fmt.Println(cancelledLine)
 		return 0
 	}
@@ -144,8 +110,6 @@ func uninstallHarness(target string, dryRun bool, confirm uninstallConfirm) int 
 	return 0
 }
 
-// uninstallCLI runs the command-link uninstall over the same
-// plan-print-confirm-apply shape as the harness flows.
 func uninstallCLI(dryRun bool, confirm uninstallConfirm) int {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -173,9 +137,7 @@ func uninstallCLI(dryRun bool, confirm uninstallConfirm) int {
 		return 1
 	}
 	if !confirmed {
-		// Same scoped claim as the harness flows: this operation
-		// wrote nothing; earlier completed menu operations keep
-		// their writes.
+
 		fmt.Println(cancelledLine)
 		return 0
 	}
@@ -188,12 +150,6 @@ func uninstallCLI(dryRun bool, confirm uninstallConfirm) int {
 	return 0
 }
 
-// confirmUninstall asks on the real terminal: the full summary prints,
-// and only the literal word yes proceeds — anything else, including a
-// ctrl-d on an empty line, cancels with nothing written. A stdin or
-// stdout that is not an interactive terminal never even asks: a real
-// uninstall requires a human confirmation, so the run fails closed
-// instead of guessing.
 func confirmUninstall(prompt string) (bool, error) {
 	if !stdinIsTTY() || !stdoutIsTTY() {
 		return false, errors.New("an interactive terminal is required to confirm a real uninstall (stdin/stdout is not a TTY); nothing was written — rerun from a terminal, or pass --dry-run to preview")
@@ -207,16 +163,11 @@ func confirmUninstall(prompt string) (bool, error) {
 	return strings.TrimSpace(line) == "yes", nil
 }
 
-// stdoutIsTTY reports whether stdout is an interactive terminal.
 func stdoutIsTTY() bool {
 	info, err := os.Stdout.Stat()
 	return err == nil && (info.Mode()&os.ModeCharDevice) != 0
 }
 
-// printUninstallError reports a failed uninstall. Reasons are listed
-// one per line, mirroring the other commands' error reporting; the
-// uninstall packages never quote file contents, so error output cannot
-// leak configuration or secret material.
 func printUninstallError(prefix string, err error) {
 	switch typed := err.(type) {
 	case *uninstall.RefusedError:
