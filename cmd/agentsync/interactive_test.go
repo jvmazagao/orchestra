@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"agentkit/internal/opencodeinstall"
+	"agentkit/internal/orchestraupdate"
 	"agentkit/internal/skillselection"
 	"agentkit/internal/terminalui"
 )
@@ -482,5 +483,228 @@ func TestSelectStarterSkillsRefusesKitWithoutStarterSkills(t *testing.T) {
 	}
 	if out.Len() != 0 {
 		t.Errorf("nothing may print before the refusal, got %q", out.String())
+	}
+}
+
+// ---- interactive update flow -------------------------------------------
+
+func TestUpdatePhaseLabelRendersTheFlowLines(t *testing.T) {
+	for _, tt := range []struct {
+		phase orchestraupdate.Phase
+		want  string
+	}{
+		{orchestraupdate.PhaseChecking, "Checking for updates…"},
+		{orchestraupdate.PhaseDownloading, "Downloading bundle…"},
+		{orchestraupdate.PhaseInstalling, "Installing update…"},
+	} {
+		if got := updatePhaseLabel(tt.phase); got != tt.want {
+			t.Errorf("updatePhaseLabel(%d) = %q, want %q", int(tt.phase), got, tt.want)
+		}
+	}
+	if got := updatePhaseLabel(orchestraupdate.Phase(99)); got != "" {
+		t.Errorf("an unknown phase renders %q, want nothing", got)
+	}
+}
+
+// TestInteractiveUpdateFlowSpinnerLinesThenQuietResult pins the
+// whole happy path through local seams: the confirm asks once, the
+// run receives the resolved home and the process PATH, the spinner's
+// non-terminal form renders each phase as one plain line before the
+// short friendly result, and no verbose-only detail (paths, link
+// lines) or ANSI ever reaches the flow's writer.
+func TestInteractiveUpdateFlowSpinnerLinesThenQuietResult(t *testing.T) {
+	var out bytes.Buffer
+	var gotOpts orchestraupdate.Options
+	code := interactiveUpdateFlow(&out, func() (bool, error) { return true, nil }, "/home/example", func(opts orchestraupdate.Options) (*orchestraupdate.Result, error) {
+		gotOpts = opts
+		if opts.OnPhase != nil {
+			opts.OnPhase(orchestraupdate.PhaseDownloading)
+			opts.OnPhase(orchestraupdate.PhaseInstalling)
+		}
+		return &orchestraupdate.Result{
+			Tag:          "v1.2.3",
+			BundleDir:    "/home/example/opt/orchestra-v1.2.3-darwin-arm64",
+			LinkPath:     "/home/example/.local/bin/orchestra",
+			LinkTarget:   "/home/example/opt/orchestra-v1.2.3-darwin-arm64/orchestra",
+			LinkCreated:  true,
+			OldBundleDir: "/home/example/opt/orchestra-v1.1.0-darwin-arm64",
+		}, nil
+	})
+	if code != 0 {
+		t.Fatalf("a successful update flow = %d, want 0", code)
+	}
+	if gotOpts.Home != "/home/example" {
+		t.Errorf("the run received Home = %q, want the flow's resolved home", gotOpts.Home)
+	}
+	if gotOpts.Path != os.Getenv("PATH") {
+		t.Errorf("the run received Path = %q, want the process PATH", gotOpts.Path)
+	}
+	want := "Checking for updates…\nDownloading bundle…\nInstalling update…\norchestra v1.2.3 installed\nnote: the previous bundle /home/example/opt/orchestra-v1.1.0-darwin-arm64 was kept — this updater never deletes it; once the new version runs, remove the old directory yourself if you no longer want it\n"
+	if got := out.String(); got != want {
+		t.Fatalf("flow output = %q, want exactly %q", got, want)
+	}
+}
+
+// TestInteractiveUpdateFlowErrorIsFriendlyAfterThePhases pins the
+// refusal path: the phases render first, then a short friendly
+// summary — safety outcome, where to look, and the one technical
+// escape hatch — through the same writer. The specific refusal reason
+// and the CLI's enumerated formatting never reach the menu, and the
+// non-terminal form emits no ANSI at all.
+func TestInteractiveUpdateFlowErrorIsFriendlyAfterThePhases(t *testing.T) {
+	var out bytes.Buffer
+	code := interactiveUpdateFlow(&out, func() (bool, error) { return true, nil }, "/home/example", func(opts orchestraupdate.Options) (*orchestraupdate.Result, error) {
+		if opts.OnPhase != nil {
+			opts.OnPhase(orchestraupdate.PhaseDownloading)
+		}
+		return nil, &orchestraupdate.RefusedError{Reasons: []string{"an 'orchestra' command already resolves earlier on your PATH at /usr/local/bin/orchestra — remove or rename that command yourself first"}}
+	})
+	if code != 1 {
+		t.Fatalf("a refused update flow = %d, want 1", code)
+	}
+	got := out.String()
+	if !strings.HasPrefix(got, "Checking for updates…\nDownloading bundle…\n") {
+		t.Fatalf("the phases must render before the error, got %q", got)
+	}
+	for _, want := range []string{
+		"orchestra update: the update was refused as a safety check",
+		"your current installation was left unchanged",
+		"review your installation",
+		"orchestra update --verbose",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the friendly refusal is missing %q: %q", want, got)
+		}
+	}
+	// The raw reason, the CLI's enumerated headline, and raw paths are
+	// the direct command's detail; the menu never dumps them.
+	for _, banned := range []string{
+		"already resolves earlier on your PATH",
+		"refusing to update",
+		"/usr/local/bin/orchestra",
+	} {
+		if strings.Contains(got, banned) {
+			t.Errorf("the friendly refusal must not dump %q: %q", banned, got)
+		}
+	}
+	if strings.Contains(got, "\033[") {
+		t.Errorf("the non-terminal flow must not emit ANSI: %q", got)
+	}
+}
+
+// TestInteractiveUpdateFlowKitInvalidIsASummaryNotADump pins the
+// invalid-kit path — the one whose error the core may return joined
+// with a staging-cleanup warning, so the fake mirrors that chain.
+// The menu renders the outcome and the verbose command; the
+// enumerated validation problems and the joined cleanup warning are
+// technical detail that must stay on the direct command's side.
+func TestInteractiveUpdateFlowKitInvalidIsASummaryNotADump(t *testing.T) {
+	var out bytes.Buffer
+	code := interactiveUpdateFlow(&out, func() (bool, error) { return true, nil }, "/home/example", func(opts orchestraupdate.Options) (*orchestraupdate.Result, error) {
+		if opts.OnPhase != nil {
+			opts.OnPhase(orchestraupdate.PhaseDownloading)
+			opts.OnPhase(orchestraupdate.PhaseInstalling)
+		}
+		return nil, errors.Join(
+			&orchestraupdate.KitInvalidError{Problems: []error{
+				errors.New("role frontmatter: missing required field 'name'"),
+				errors.New("skill directory context-task is missing SKILL.md"),
+			}},
+			errors.New("could not fully clean up this run's staging directory /home/example/opt/.orchestra-update-123: it was left in place"),
+		)
+	})
+	if code != 1 {
+		t.Fatalf("an invalid-kit update flow = %d, want 1", code)
+	}
+	got := out.String()
+	for _, want := range []string{
+		"orchestra update: the downloaded bundle failed the kit checks",
+		"nothing was installed",
+		"try again",
+		"orchestra update --verbose",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the friendly kit failure is missing %q: %q", want, got)
+		}
+	}
+	// The enumerated problems, the joined cleanup warning, and the
+	// CLI's headline word are the direct command's detail.
+	for _, banned := range []string{
+		"frontmatter",
+		"SKILL.md",
+		"staging directory",
+		"problems",
+	} {
+		if strings.Contains(got, banned) {
+			t.Errorf("the friendly kit failure must not dump %q: %q", banned, got)
+		}
+	}
+}
+
+// TestInteractiveUpdateFlowGenericFailureIsFriendly pins the plain-
+// failure path: the outcome, the only guarantee the core universally
+// makes (a prior version is never deleted), and the verbose command.
+// The raw technical message — URL, transport error, file names —
+// never reaches the menu.
+func TestInteractiveUpdateFlowGenericFailureIsFriendly(t *testing.T) {
+	var out bytes.Buffer
+	code := interactiveUpdateFlow(&out, func() (bool, error) { return true, nil }, "/home/example", func(opts orchestraupdate.Options) (*orchestraupdate.Result, error) {
+		if opts.OnPhase != nil {
+			opts.OnPhase(orchestraupdate.PhaseDownloading)
+		}
+		return nil, errors.New(`downloading orchestra-v1.2.3-darwin-arm64.tar.gz: Get "https://example.com/releases/v1.2.3/orchestra-v1.2.3-darwin-arm64.tar.gz": dial tcp: no such host — nothing was installed`)
+	})
+	if code != 1 {
+		t.Fatalf("a failed update flow = %d, want 1", code)
+	}
+	got := out.String()
+	for _, want := range []string{
+		"orchestra update: the update did not complete",
+		"a version you already had is still on disk",
+		"orchestra update --verbose",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the friendly failure is missing %q: %q", want, got)
+		}
+	}
+	// The raw transport message and any file name stay verbose-only.
+	for _, banned := range []string{
+		"no such host",
+		"tar.gz",
+		"Get \"",
+	} {
+		if strings.Contains(got, banned) {
+			t.Errorf("the friendly failure must not dump %q: %q", banned, got)
+		}
+	}
+}
+
+func TestInteractiveUpdateFlowDeclinedCancelsThroughTheWriter(t *testing.T) {
+	var out bytes.Buffer
+	ran := false
+	code := interactiveUpdateFlow(&out, func() (bool, error) { return false, nil }, "/home/example", func(opts orchestraupdate.Options) (*orchestraupdate.Result, error) {
+		ran = true
+		return &orchestraupdate.Result{}, nil
+	})
+	if code != 0 || ran {
+		t.Fatalf("a declined update = (%d, ran=%v), want (0, never-run)", code, ran)
+	}
+	if got, want := out.String(), cancelledLine+"\n"; got != want {
+		t.Fatalf("a declined update prints the cancelled line through the flow writer, got %q, want %q", got, want)
+	}
+}
+
+func TestInteractiveUpdateFlowAbortedConfirmCancelsCleanly(t *testing.T) {
+	var out bytes.Buffer
+	ran := false
+	code := interactiveUpdateFlow(&out, func() (bool, error) { return false, terminalui.ErrCancelled }, "/home/example", func(opts orchestraupdate.Options) (*orchestraupdate.Result, error) {
+		ran = true
+		return &orchestraupdate.Result{}, nil
+	})
+	if code != 0 || ran {
+		t.Fatalf("an aborted confirm = (%d, ran=%v), want a clean (0, never-run) cancellation", code, ran)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("an aborted confirm writes nothing to the flow writer, got %q", out.String())
 	}
 }

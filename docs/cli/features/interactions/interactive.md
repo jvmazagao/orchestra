@@ -83,8 +83,9 @@ selection **once**, before the plan — an explicit selection that
 feeds the dry-run preview and the real pass unchanged
 ([`interactive.go`](../../../../cmd/agentsync/interactive.go):381-426,
 :428-450). Update has no dry run and the flow invents none: one
-explicit network confirmation, then the exact `update` core
-(:292-306).
+explicit network confirmation, then the exact `update` core, its
+phases rendered as a spinner and its result as the quiet summary
+(:255-292).
 
 ## Cancellation — scoped, stated exactly
 
@@ -140,7 +141,20 @@ an apply confirm is the same clean exit.
   The contract being applied is
   [features/uninstall.md](../../features/uninstall.md).
 - **update** — one network confirmation, then the exact `update`
-  core (:292-306).
+  core (:255-292). While it runs, the phases render as one
+  indeterminate spinner line — *Checking for updates…*,
+  *Downloading bundle…*, *Installing update…* — drawn with the Go
+  standard library only
+  ([`internal/terminalui/progress.go`](../../../../internal/terminalui/progress.go):113-184)
+  and cleared before the result prints, so nothing interleaves. No
+  technical log lines ever reach the menu: success is the quiet
+  summary, and a failure is a friendly account that claims only
+  what the core guarantees (a refusal changed nothing, an invalid
+  kit installed nothing, a prior version is never deleted) and
+  points at `orchestra update --verbose` for the diagnosis — the
+  menu's one mention of that flag (:294-318). Declining the
+  confirm prints the cancellation line through the same writer
+  (:264-272).
 
 ## Fail-closed posture
 

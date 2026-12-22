@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"agentkit/internal/opencodeinstall"
+	"agentkit/internal/orchestraupdate"
 	"agentkit/internal/skillselection"
 )
 
@@ -542,5 +544,155 @@ func TestRunInstallExplicitEmptySkillsIsAUsageError(t *testing.T) {
 				t.Fatalf("runInstall(%v) = %d, want 2 (an explicitly empty --skills value is a usage error)", args, code)
 			}
 		})
+	}
+}
+
+// ---- update: flag grammar, phase lines, and result/error rendering --
+
+func TestUpdateFlagsGrammar(t *testing.T) {
+	verbose, err := updateFlags(nil)
+	if err != nil || verbose {
+		t.Fatalf("updateFlags(nil) = (%v, %v), want (false, nil)", verbose, err)
+	}
+	for _, args := range [][]string{{"--verbose"}, {"--verbose=true"}} {
+		verbose, err = updateFlags(args)
+		if err != nil || !verbose {
+			t.Fatalf("updateFlags(%v) = (%v, %v), want (true, nil)", args, verbose, err)
+		}
+	}
+	_, err = updateFlags([]string{"unexpected"})
+	if err == nil || !strings.Contains(err.Error(), `unexpected argument "unexpected"`) {
+		t.Fatalf("updateFlags(positional) error = %v, want the unexpected-argument usage error", err)
+	}
+}
+
+func TestUpdateVerbosePhaseLines(t *testing.T) {
+	for _, tt := range []struct {
+		phase orchestraupdate.Phase
+		want  string
+	}{
+		{orchestraupdate.PhaseDownloading, "downloading the release bundle...\n"},
+		{orchestraupdate.PhaseInstalling, "installing the update...\n"},
+		{orchestraupdate.PhaseChecking, ""},
+		{orchestraupdate.Phase(99), ""},
+	} {
+		if got := updateVerbosePhaseLine(tt.phase); got != tt.want {
+			t.Errorf("updateVerbosePhaseLine(%d) = %q, want %q", int(tt.phase), got, tt.want)
+		}
+	}
+}
+
+// updateResultFixture is a link-swap success: the richest shape the
+// quiet default has to keep short — a swapped link, a kept previous
+// bundle, a leftover-staging notice, and a missing PATH entry.
+func updateResultFixture() *orchestraupdate.Result {
+	return &orchestraupdate.Result{
+		Tag:          "v1.2.3",
+		BundleDir:    "/home/example/opt/orchestra-v1.2.3-darwin-arm64",
+		LinkPath:     "/home/example/.local/bin/orchestra",
+		LinkTarget:   "/home/example/opt/orchestra-v1.2.3-darwin-arm64/orchestra",
+		LinkSwapped:  true,
+		OldBundleDir: "/home/example/opt/orchestra-v1.1.0-darwin-arm64",
+		PathMissing:  true,
+		Notices: []string{
+			orchestraupdate.RetentionNoticePrefix + "/home/example/opt/orchestra-v1.1.0-darwin-arm64 was kept — this updater never deletes a prior version (race-free deletion cannot be guaranteed with Go's standard-library APIs) and does not verify old bundle contents, so it offers no deletion command for it: once you have confirmed the new version runs via /home/example/.local/bin/orchestra, inspect the old directory yourself and remove it yourself if you no longer want it",
+			"could not fully clean up this run's staging directory /home/example/opt/.orchestra-update-123: it was left in place; inspect it and remove it yourself",
+		},
+	}
+}
+
+// TestUpdateQuietTextShortSummaryKeepsActionNotes pins the quiet
+// contract: one short summary line, the kept-bundle warning in its
+// short actionable form, any other notice, and the PATH export line —
+// while the installed path, the link detail, and the full retention
+// notice stay verbose-only.
+func TestUpdateQuietTextShortSummaryKeepsActionNotes(t *testing.T) {
+	got := updateQuietText(updateResultFixture())
+	for _, want := range []string{
+		"orchestra v1.2.3 installed\n",
+		"note: the previous bundle /home/example/opt/orchestra-v1.1.0-darwin-arm64 was kept — this updater never deletes it; once the new version runs, remove the old directory yourself if you no longer want it\n",
+		"note: could not fully clean up this run's staging directory",
+		`note: /home/example/.local/bin is not on your PATH; add it yourself, for example in your shell profile: export PATH="/home/example/.local/bin:$PATH"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the quiet summary is missing %q:\n%s", want, got)
+		}
+	}
+	res := updateResultFixture()
+	for _, banned := range []string{
+		res.BundleDir,        // the new bundle path is verbose-only
+		"command link",       // link detail is verbose-only
+		"race-free deletion", // the full retention notice is verbose-only
+	} {
+		if strings.Contains(got, banned) {
+			t.Errorf("the quiet summary must not contain %q:\n%s", banned, got)
+		}
+	}
+}
+
+// TestUpdateQuietTextAlreadyUpToDateIsOneLine: the already case names
+// the tag and nothing else — the same bundle is both old and current,
+// so no retention line, and no paths without --verbose.
+func TestUpdateQuietTextAlreadyUpToDateIsOneLine(t *testing.T) {
+	res := &orchestraupdate.Result{
+		Already:      true,
+		Tag:          "v1.2.3",
+		BundleDir:    "/home/example/opt/orchestra-v1.2.3-darwin-arm64",
+		LinkPath:     "/home/example/.local/bin/orchestra",
+		OldBundleDir: "/home/example/opt/orchestra-v1.2.3-darwin-arm64",
+	}
+	want := "orchestra v1.2.3 is already up to date\n"
+	if got := updateQuietText(res); got != want {
+		t.Fatalf("quiet already-up-to-date = %q, want exactly %q", got, want)
+	}
+}
+
+// TestUpdateVerboseTextKeepsEveryDetailLine pins --verbose as the
+// conservative surface: every line that existed before the quiet
+// default, in full.
+func TestUpdateVerboseTextKeepsEveryDetailLine(t *testing.T) {
+	got := updateVerboseText(updateResultFixture())
+	for _, want := range []string{
+		"orchestra v1.2.3 installed at /home/example/opt/orchestra-v1.2.3-darwin-arm64\n",
+		"command link switched: /home/example/.local/bin/orchestra -> /home/example/opt/orchestra-v1.2.3-darwin-arm64/orchestra\n",
+		"note: the previous bundle /home/example/opt/orchestra-v1.1.0-darwin-arm64 was kept — this updater never deletes a prior version (race-free deletion cannot be guaranteed with Go's standard-library APIs)",
+		"note: could not fully clean up this run's staging directory",
+		`note: /home/example/.local/bin is not on your PATH; add it yourself, for example in your shell profile: export PATH="/home/example/.local/bin:$PATH"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the verbose rendering is missing %q:\n%s", want, got)
+		}
+	}
+}
+
+// TestUpdateErrorTextKeepsActionableReasons pins the error contract
+// shared by the direct command (stderr) and the menu (the UI writer):
+// the refusal reasons and kit problems are the actionable part of the
+// error and never get shortened away.
+func TestUpdateErrorTextKeepsActionableReasons(t *testing.T) {
+	got := updateErrorText(&orchestraupdate.RefusedError{Reasons: []string{"reason one", "reason two"}})
+	for _, want := range []string{
+		"orchestra update: refusing to update: 2 reasons\n",
+		"  - reason one\n",
+		"  - reason two\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the refused rendering is missing %q:\n%s", want, got)
+		}
+	}
+
+	got = updateErrorText(&orchestraupdate.KitInvalidError{Problems: []error{errors.New("bad role frontmatter"), errors.New("bad schema")}})
+	for _, want := range []string{
+		"orchestra update: the kit inside the downloaded bundle is invalid: 2 problems\n",
+		"  - bad role frontmatter\n",
+		"  - bad schema\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the invalid-kit rendering is missing %q:\n%s", want, got)
+		}
+	}
+
+	if got := updateErrorText(errors.New("the network is down")); !strings.Contains(got, "orchestra update: the network is down\n") {
+		t.Errorf("a plain failure must render its message, got %q", got)
 	}
 }
