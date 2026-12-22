@@ -42,7 +42,8 @@ yourself.
   never speculatively, never part of the brief, and it routes an
   execution flow while granting
   nothing (each Git/PR call runs under the session's effective
-  permission rules; validation stays the user's). The kit's
+  permission rules; validation runs only through the validator). The
+  kit's
   user-supplied `project-docs` (see
   [skills/README.md](../skills/README.md)) is copied for your own
   opt-in use — `references/` subdirectory included — and grants
@@ -218,11 +219,13 @@ reported for the user's decision, never bypassed — and where no
 checks are provisioned it invents none: the uncovered criteria
 stay unverified, and provisioning missing validation is a
 separately scoped, approved builder task, never a validator edit.
-The user approves the entire exact
-list once, and that approval is not shell authorization — whether
-a command runs at all, and whether anyone is asked first, follow
-the session's existing permission rules. It runs only the approved
-checks and only where the project's effective rules allow, never
+It states the entire exact list
+once for the record — no conversational approval gate; maestro's
+request is the authorization — and the stated list is not shell
+authorization: whether a command runs at all, and whether anyone is
+asked first, follow the session's existing permission rules, which
+the stated list never overrides. It runs the stated checks and only
+where the project's effective rules allow, never
 reads or changes `.env` files (`.env.example` is safe to read),
 adds no declaration schema or runner, makes no edits, and returns
 to maestro one verdict per check — pass, fail, or not-checked,
@@ -232,10 +235,13 @@ readiness claim; a check that is a human judgment is reported as
 supported, uncertain, or not-tested instead, and a finding is
 attributed to the change only with evidence, otherwise
 undetermined. Maestro owns the fixes. Under this integration's
-integration rule validation runs only through the validator on
+operator rule validation runs only through the validator on
 maestro's request (the caveats below): it states its check list
-once and runs it without asking permission, and maestro and builder
-never run validation themselves.
+once for the record and runs it without a conversational approval
+gate — every prompt the runtime raises is honored — and where the
+operator's effective rules reserve execution for the user, it hands
+the user the exact commands and interprets the results the user
+supplies; maestro and builder never run validation themselves.
 
 `commit-pr` (`skills/commit-pr/SKILL.md`), also preloaded for
 maestro, is kit-authored and different in kind from the brief: it is
@@ -247,7 +253,8 @@ follows review and push and pull request follow completion. It
 routes an execution flow — and grants
 nothing: whether a Git/PR call runs, and whether anyone is asked
 first, follow the session's existing permission rules (no bypass is
-ever written), and validation belongs to the user everywhere. Its
+ever written), and validation runs only through the validator
+everywhere. Its
 authorization is task-scoped: it covers exactly the one task the
 request names, never a later task, session, or subagent call. The
 operator-facing runbook (em português) is
@@ -258,7 +265,7 @@ each body (see "What gets written"): a fixed "Availability
 boundaries" note on every agent, and a harness-specific note on
 exactly five agents — maestro, scout, the researcher, the builder,
 and the validator (see
-"Validation belongs to the user" and the caveats below).
+"Validation runs through the validator" and the caveats below).
 
 Agents are written to `~/.claude/agents/<id>.md`. The ten
 starter skills (`context-task`, `commit-pr`, `react`,
@@ -386,21 +393,23 @@ Code's own. The role body follows verbatim, then:
   research-skill preloads are actual grants for it, arrived through
   the same documented `skills` field.
 - a **harness-specific note** on exactly five agents (below): the
-  maestro validation override; the no-shell,
-  validation-belongs-to-the-user caveats carried by the scout and
-  the researcher (the researcher's note adds its paper workflow's
+  maestro validation override; the no-shell caveats carried by the
+  scout and the researcher, each routing the task's checks to the
+  validator (the researcher's note adds its paper workflow's
   write caveat); the builder's per-call filesystem-shell caveat
   (every filesystem command still needs the user's explicit
   approval, no carryover, inside maestro-confirmed ownership only,
-  never verification); and the validator's conditional-`Bash`,
-  validation-belongs-to-the-user caveat.
+  never verification); and the validator's conditional-`Bash`
+  caveat, which keeps the stated list under the session's
+  permission rules.
 
 The kit's `AGENTS.base.md` is deliberately not composed into the body,
-mirroring the OpenCode installer: its verification section now
-delegates post-implementation validation to the validator and allows
-a check to run only where the project's effective rules permit — an
-allowance the operator rule below supersedes outright, because it
-reserves all validation for the user. ranger,
+mirroring the OpenCode installer: its verification section delegates
+post-implementation validation to the validator, which states the
+applicable list once for the record and runs the stated checks where
+the project's effective rules allow — the same contract the operator
+rule below states for this harness, routing all validation through
+the validator and letting no other agent execute a check. ranger,
 designer, scout, and the researcher are all generated without a shell
 tool; the builder's and the validator's `Bash` are coarse availability
 bounds, and each one's appended note bounds how it may be used for
@@ -414,31 +423,35 @@ Explicitly **never** written by this command:
 - Any default-agent setting (none is documented to exist).
 - Any file under a project's `.claude/`.
 
-## Validation belongs to the user (operator rule)
+## Validation runs through the validator (operator rule)
 
-The neutral kit's role texts no longer instruct any role to run
-checks itself: `roles/maestro.md` runs no checks and, after the
-builder returns and its own integration review, delegates the
-post-implementation validation assessment once to the validator —
-the one role that may execute a check, and only where the project's
-effective rules allow. **For this Claude Code integration the
-operator rule still supersedes even that allowance: the user owns
-ALL validation.** No installed agent — maestro included, and not via
-a delegated sub-agent either — executes Bazel, Gazelle, format, lint,
-tests, or any wrapper or Make target that invokes them.
+No role other than the validator is instructed by the neutral kit's
+role texts to run checks itself: `roles/maestro.md` runs no checks
+and, after the builder returns and its own integration review,
+delegates the post-implementation validation assessment once to the
+validator — the one role that may execute a check, and only where
+the project's effective rules allow. **For this Claude Code integration the
+operator rule routes ALL validation through the validator.** No
+other installed agent — maestro included, and not via a delegated
+sub-agent either — executes Bazel, Gazelle, format, lint, tests, or
+any wrapper or Make target that invokes them.
 
 The boundary is stated in the generated artifacts themselves: the
 generated maestro file carries an appended **"Harness-specific
-override: validation belongs to the user"** section that restates
-the role text's own delegation — validation assessment goes to the
-validator, and maestro's verification duties stay read-only
-(reviewing work products, handing the user the exact applicable
-commands, interpreting the results the user supplies) — and adds, for
-this harness, the overriding boundary: maestro never runs validation
-itself; it asks the validator to run all necessary validations, which
-the validator states once and runs without asking permission, never
-editing, never running destructive or project-listed commands, and
-never touching `.env`. The generated scout and
+override: validation runs through the validator"** section that
+restates the role text's own delegation — validation assessment goes
+to the validator, and maestro's verification duties stay read-only
+(reviewing work products, deciding next actions from per-check
+findings) — and adds, for this harness, the overriding boundary:
+maestro never runs validation itself; it asks the validator to run
+all necessary validations, which states its check list once for the
+record and runs it without asking permission — no conversational
+approval list stands between the dispatch and the run; every prompt
+the runtime raises is honored — and, where the operator's effective
+rules reserve execution for the user, hands the user the exact
+commands and interprets the results the user supplies; never editing,
+never running destructive or project-listed commands, and never
+touching `.env`. The generated scout and
 researcher files each carry the same rule alongside a no-shell caveat:
 neither agent is generated with a
 shell tool, so each role text's read-only shell promise is
@@ -447,10 +460,14 @@ carries the same rule alongside its conditional-`Bash` caveat: the
 `Bash` in its tools line is a coarse availability bound only —
 whether a command can run at all, and whether anyone is asked
 first, follow the session's existing permission rules, so the
-check list's one approval never overrides them — and by this
-operator rule the validator vets and proposes the exact commands,
-interprets user-provided results, and never runs the user's
-validation suite itself. The
+stated list never overrides them — and under this operator rule the
+validator runs the task's checks itself where the session's rules
+allow, stating the whole list once for the record without a
+conversational approval gate, never editing, never running
+destructive or project-listed commands, never touching `.env`, and
+handing the user the exact commands with interpreted user-provided
+results only where the operator's effective rules reserve execution
+for the user. The
 generated builder file carries the same rule alongside its per-call
 `Bash` caveat: the `Bash` in its tools line is a coarse availability
 bound only — whether a command can run at all, and whether anyone is
@@ -473,8 +490,12 @@ mechanism.
 The same operator rule prevails over any skill's own suggested
 validation steps: the kit's user-supplied `project-docs` skill, for
 example, suggests running the project's evals (its check mode) and an
-OKF validator (its checklist) — wherever that skill is in use, the
-operator runs those, and no installed agent executes them. (This
+OKF validator (its checklist) — wherever that skill is in use, those
+runs go to the validator, which executes them where the session's
+rules allow and, where the operator's effective rules reserve
+execution for the user, hands the user the exact commands and
+interprets the results the user supplies; no other installed agent
+executes them. (This
 installer copies `project-docs` as an ungranted, never-preloaded,
 opt-in-only starter skill; see "What this does and
 does not do".)
@@ -523,10 +544,10 @@ claim:
   names; the validator gets
   read+Bash (`Read, Grep, Glob, Bash`) with no web, no edit, and no
   skill-invocation tool. Its `Bash` is likewise a coarse availability bound:
-  it neither pins the command nor enforces the one-approval list,
-  so the role's per-call approval and approved-list-only discipline
-  stay behavioral, and the operator rule above still reserves all
-  validation for the user.
+  it neither pins the command nor enforces the stated-list
+  contract, so the validator's stated-list, run-where-allowed
+  discipline stays behavioral, and the operator rule above still
+  routes all validation through the validator.
 - **Tool lists are availability bounds, not security isolation.**
   Claude Code sub-agents inherit the parent session's permission
   rules; there is no reliable per-sub-agent sandbox, and this kit does
@@ -872,8 +893,8 @@ rerun.
 The implementing agent for this feature had no shell and ran no
 verification; nothing below has been executed as part of this change,
 and no runtime validation against a real `claude` binary is claimed.
-Run, in this order — **yourself**, per the operator rule that no
-agent executes validation:
+Run, in this order — through the validator at maestro's request, or
+yourself where you reserve execution:
 
 ```sh
 make changed                 # go vet ./... + go test ./... + gofmt check (or: make lint, make test, gofmt -l .)

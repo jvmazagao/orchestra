@@ -269,8 +269,8 @@ func TestInstallHappyPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	perms := decodePermissionList(t, string(researcher))
-	if len(perms) == 0 || perms[0] != [3]string{"*", "*", permDeny} {
-		t.Errorf("researcher permissions do not open with the broad base deny: %v", perms)
+	if len(perms) == 0 || perms[0] != [3]string{"*", "*", permAsk} {
+		t.Errorf("researcher permissions do not open with the broad base ask: %v", perms)
 	}
 	if got := entriesForAction(perms, "read"); !equalTriples(got, [][3]string{
 		{"read", "*", permAllow},
@@ -325,8 +325,8 @@ func TestInstallHappyPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	perms = decodePermissionList(t, string(scout))
-	if len(perms) == 0 || perms[0] != [3]string{"*", "*", permDeny} {
-		t.Errorf("scout permissions do not open with the broad base deny: %v", perms)
+	if len(perms) == 0 || perms[0] != [3]string{"*", "*", permAsk} {
+		t.Errorf("scout permissions do not open with the broad base ask: %v", perms)
 	}
 	for _, action := range []string{"glob", "grep", "webfetch", "websearch"} {
 		if got := entriesForAction(perms, action); !equalTriples(got, [][3]string{{action, "*", permAllow}}) {

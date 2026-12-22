@@ -93,11 +93,13 @@ by improvising, bypassing a prompt, or claiming an override.
   A staged set that does not match the task is a stop signal, not
   something to fix quietly.
 - **Commit after review, preferably after validation.** The commit
-  comes after the diff is reviewed — and where the task's
-  validation is user-owned, preferably after the user's
-  validation results are in. The message states what changed and
-  for which task; it never claims verification that was not run —
-  validation belongs to the user everywhere.
+  comes after the diff is reviewed — preferably after the
+  validator's per-check results are in, and where the operator's
+  effective rules reserve execution for the user, after the user's
+  results are in. The message states what changed and for which
+  task; it never claims verification that was not run — validation
+  belongs to the validator everywhere, and this flow never executes
+  it.
 
 ## Push and pull request
 
@@ -125,9 +127,11 @@ by improvising, bypassing a prompt, or claiming an override.
   deletion, no merge or auto-merge, no rebase of shared history, no
   destructive or history-rewriting operation, no release steps, no
   secret handling.
-- No test, lint, format, or validation execution. The user owns
-  validation; propose the exact commands and interpret
-  user-provided results only.
+- No test, lint, format, or validation execution. Validation
+  belongs to the validator — delegate the validation assessment to
+  it; where the operator's effective rules reserve execution for
+  the user, the validator hands the user the exact commands and
+  interprets user-provided results only. This skill grants no check.
 
 ## What this skill is not
 

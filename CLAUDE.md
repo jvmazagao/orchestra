@@ -71,31 +71,34 @@ or guarantees of automatic loading.
 
 ## Validation
 
-Validation is not implicitly authorized by an implementation request.
-
-In the composed role workflow, only the validator executes checks.
-Maestro coordinates and reviews; implementation roles do not run
-checks or use scripts as a proxy for validation.
+An implementation request authorizes no checks for the role that
+implements. In the composed role workflow, only the validator
+executes checks; maestro coordinates and reviews, and implementation
+roles do not run checks or use scripts as a proxy for validation.
 
 After implementation and integration review, the validator:
 
 1. Discovers the repository's declared checks relevant to the task.
-2. Presents one exact list of commands, their coverage, and relevant
-   side effects.
-3. Obtains the user's approval before execution.
-4. Runs only approved checks that effective instructions and runtime
-   permissions allow.
-5. Reports each result with command, exit status, and evidence.
+2. States one exact list of commands, their coverage, and relevant
+   side effects once for the record — no conversational approval
+   gate; the dispatch itself is the authorization.
+3. Runs the stated checks that effective instructions and runtime
+   permissions allow, honoring every prompt the runtime raises.
+4. Reports each result with command, exit status, and evidence.
 
-Approval of the list does not bypass permission prompts or stricter
-per-call approval requirements.
+The stated list bypasses no permission prompt and no stricter
+per-call approval requirement: runtime asks and denies are obeyed,
+and a check the effective rules disallow returns not-checked.
 
 If execution is reserved to the user, provide the exact commands and
 mark them not-checked until user-provided results are available.
 
-Distinguish checks from changes: formatter writes and other mutations
-require explicit approval. Network access, real installation, and
-changes outside the checkout require separate scope and consent.
+Distinguish checks from changes: a check that writes only its own
+normal local caches is still a check — no hard read-only filesystem
+sandbox is promised or assumed — while formatter writes and other
+mutations of project files require explicit approval, and the
+validator never edits or fixes. Network access, real installation,
+and changes outside the checkout require separate scope and consent.
 
 Use `docs/contributing.md` and the actual check definitions to choose
 commands. Do not assume `make changed` covers standalone Python or

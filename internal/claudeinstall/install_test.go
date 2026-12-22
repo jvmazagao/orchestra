@@ -478,13 +478,19 @@ func TestInstallHappyPath(t *testing.T) {
 		!strings.Contains(maestroBody, "an actual, explicit grant") {
 		t.Errorf("maestro missing its validation-override note or the preload-grant wording:\n%s", maestroBody)
 	}
+	if !strings.Contains(maestroBody, "No conversational approval list stands between") ||
+		!strings.Contains(maestroBody, "your request is the authorization") ||
+		!strings.Contains(maestroBody, "every prompt the runtime raises is honored") {
+		t.Errorf("maestro note missing the no-gate dispatch contract:\n%s", maestroBody)
+	}
 
 	scoutBody := bodyOf(RoleScout)
-	if !strings.Contains(scoutBody, "Harness-specific caveats: no shell, and validation belongs to the user") ||
+	if !strings.Contains(scoutBody, "Harness-specific caveats: no shell, and validation runs through the validator") ||
 		!strings.Contains(scoutBody, "cannot run commands") ||
 		!strings.Contains(scoutBody, "Maestro") ||
 		!strings.Contains(scoutBody, "should not expect shell output or validation results") ||
-		!strings.Contains(scoutBody, "the user owns ALL validation") {
+		!strings.Contains(scoutBody, "validation runs only through the validator") ||
+		!strings.Contains(scoutBody, "without a conversational approval gate") {
 		t.Errorf("scout missing its transferred no-shell and validation note:\n%s", scoutBody)
 	}
 	if !strings.Contains(scoutBody, "neither granted nor invocable as skills") {
@@ -492,10 +498,11 @@ func TestInstallHappyPath(t *testing.T) {
 	}
 
 	researcherBody := bodyOf(RoleResearcher)
-	if !strings.Contains(researcherBody, "Harness-specific caveats: no shell, and validation belongs to the user") ||
+	if !strings.Contains(researcherBody, "Harness-specific caveats: no shell, and validation runs through the validator") ||
 		!strings.Contains(researcherBody, "cannot run commands") ||
 		!strings.Contains(researcherBody, "expect shell output or validation results from this agent") ||
-		!strings.Contains(researcherBody, "the user owns ALL validation") {
+		!strings.Contains(researcherBody, "validation runs only through the validator") ||
+		!strings.Contains(researcherBody, "without a conversational approval gate") {
 		t.Errorf("researcher missing its no-shell and validation note:\n%s", researcherBody)
 	}
 	if !strings.Contains(researcherBody, "also describes the research-paper workflow") ||
@@ -529,6 +536,13 @@ func TestInstallHappyPath(t *testing.T) {
 		!strings.Contains(validatorBody, "make migrate-reset") {
 		t.Errorf("validator missing its conditional-Bash and validation note:\n%s", validatorBody)
 	}
+	if !strings.Contains(validatorBody, "without a conversational approval gate") ||
+		!strings.Contains(validatorBody, "the stated list never overrides them") ||
+		!strings.Contains(validatorBody, "maestro's request is the authorization") ||
+		!strings.Contains(validatorBody, "session's existing permission rules") ||
+		!strings.Contains(validatorBody, "no edits, no fixes") {
+		t.Errorf("validator note missing the stated-list contract, the runtime-rule respect, or the no-corrections bound:\n%s", validatorBody)
+	}
 	if !strings.Contains(validatorBody, "neither granted nor invocable as skills") {
 		t.Errorf("validator missing the honest no-preload children skills bullet:\n%s", validatorBody)
 	}
@@ -558,6 +572,17 @@ func TestInstallHappyPath(t *testing.T) {
 	}
 	if strings.Contains(builderBody, "neither granted nor invocable as skills") {
 		t.Errorf("builder carries the generic no-preload children bullet; its tools line includes the skill-invocation tool:\n%s", builderBody)
+	}
+	for _, tc := range []struct{ id, body string }{
+		{RoleMaestro, maestroBody},
+		{RoleScout, scoutBody},
+		{RoleResearcher, researcherBody},
+		{RoleValidator, validatorBody},
+		{RoleBuilder, builderBody},
+	} {
+		if strings.Contains(tc.body, "the user owns ALL validation") || strings.Contains(tc.body, "validation belongs to the user") {
+			t.Errorf("agent %s still pins validation on the user instead of the validator:\n%s", tc.id, tc.body)
+		}
 	}
 	for _, id := range []string{RoleRanger, RoleDesigner} {
 		body := bodyOf(id)
@@ -1502,6 +1527,7 @@ func TestPlanDescribe(t *testing.T) {
 		"preloaded: web-research, docs-research, papers-research",
 		"identified by frontmatter name",
 		"validation runs only through the validator",
+		"without a conversational approval gate",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("Describe missing %q:\n%s", want, text)
@@ -2028,10 +2054,19 @@ func editModelLineT(t *testing.T, path, model string) {
 	writeFileT(t, path, edited, 0o644)
 }
 
-func TestLegacyResearcherTailPinnedToScoutComposition(t *testing.T) {
+func TestLegacyResearcherTailFrozenAtScoutComposition(t *testing.T) {
 	live := boundariesSection(roleSpec{id: RoleScout, tools: toolsScout}) + scoutShellNote
-	if legacyResearcherTail != live {
-		t.Errorf("the frozen legacy researcher fingerprint diverged from the live scout composition:\nlegacy tail = %q\nlive scout tail = %q", legacyResearcherTail, live)
+	if legacyResearcherTail == live {
+		t.Fatal("the frozen legacy researcher fingerprint matches the live scout composition; the scout note changed and the frozen tail must keep the composition legacy files actually carry")
+	}
+	if !strings.HasPrefix(legacyResearcherTail, boundariesSection(roleSpec{id: RoleScout, tools: toolsScout})) {
+		t.Error("the frozen legacy researcher tail's boundaries half diverged from the live scout boundaries")
+	}
+	if strings.HasSuffix(legacyResearcherTail, scoutShellNote) {
+		t.Error("the frozen legacy tail still ends with the live scout note; the note changed for validator-owned validation and the frozen tail must keep the note legacy files carry")
+	}
+	if !strings.Contains(legacyResearcherTail, "the user owns ALL validation") {
+		t.Error("the frozen legacy tail lost the user-owned-validation wording it must freeze byte-exact")
 	}
 }
 
@@ -2067,6 +2102,18 @@ func TestPriorResearcherTailPinnedToLiveBoundaries(t *testing.T) {
 	}
 }
 
+func TestUserOwnedValidationResearcherTailPinnedToLiveBoundaries(t *testing.T) {
+	if !strings.HasPrefix(userOwnedValidationResearcherTail, boundariesSection(specForID(RoleResearcher))) {
+		t.Error("the frozen user-owned-validation researcher tail's boundaries half diverged from the live researcher boundaries")
+	}
+	if strings.HasSuffix(userOwnedValidationResearcherTail, researcherShellNote) {
+		t.Error("the frozen user-owned-validation tail still ends with the live researcher note; the note was changed for validator-owned validation and the frozen tail must keep the user-owned-validation note")
+	}
+	if !strings.Contains(userOwnedValidationResearcherTail, "the user owns ALL validation") {
+		t.Error("the frozen user-owned-validation tail lost the user-owned-validation wording it must freeze byte-exact")
+	}
+}
+
 func TestClassifyResearcherFile(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, content string) string {
@@ -2095,6 +2142,11 @@ func TestClassifyResearcherFile(t *testing.T) {
 	prior := strings.Replace(current, currentResearcherTail(), priorResearcherTail, 1)
 	if !strings.HasSuffix(prior, priorResearcherTail) || prior == current {
 		t.Fatal("the prior-generation fixture edit did not apply")
+	}
+
+	outgoing := strings.Replace(current, currentResearcherTail(), userOwnedValidationResearcherTail, 1)
+	if !strings.HasSuffix(outgoing, userOwnedValidationResearcherTail) || outgoing == current {
+		t.Fatal("the outgoing-generation fixture edit did not apply")
 	}
 
 	legacyPath := legacyResearcherFileT(t, filepath.Join(dir, "legacy.md"), "Old kit researcher, preloaded nothing.", fixtureRoleBody(RoleResearcher))
@@ -2132,6 +2184,7 @@ func TestClassifyResearcherFile(t *testing.T) {
 	currentOtherModel := strings.Replace(current, "model: inherit\n", "model: claude-sonnet-4-5\n", 1)
 	formerOtherModel := strings.Replace(former, "model: inherit\n", "model: sonnet\n", 1)
 	priorOtherModel := strings.Replace(prior, "model: inherit\n", "model: sonnet\n", 1)
+	outgoingOtherModel := strings.Replace(outgoing, "model: inherit\n", "model: sonnet\n", 1)
 	// A cross-generation mix: the former tail under the NEW tools
 	// line — a combination no composer ever wrote — fails closed.
 	crossGeneration := strings.Replace(former, "tools: "+toolsScout+"\n", "tools: "+toolsResearcher+"\n", 1)
@@ -2142,6 +2195,11 @@ func TestClassifyResearcherFile(t *testing.T) {
 	priorCrossGeneration := strings.Replace(prior, "tools: "+toolsResearcher+"\n", "tools: "+toolsScout+"\n", 1)
 	if priorCrossGeneration == prior {
 		t.Fatal("the prior cross-generation fixture edit did not apply")
+	}
+
+	outgoingCrossGeneration := strings.Replace(outgoing, "tools: "+toolsResearcher+"\n", "tools: "+toolsScout+"\n", 1)
+	if outgoingCrossGeneration == outgoing {
+		t.Fatal("the outgoing cross-generation fixture edit did not apply")
 	}
 
 	intModel := strings.Replace(legacy, "model: inherit\n", "model: 5\n", 1)
@@ -2160,6 +2218,7 @@ func TestClassifyResearcherFile(t *testing.T) {
 		{"legacy.md", legacy, researcherKitGenerated},
 		{"former.md", former, researcherKitGenerated},
 		{"prior.md", prior, researcherKitGenerated},
+		{"outgoing.md", outgoing, researcherKitGenerated},
 		{"current.md", current, researcherKitGenerated},
 		{"edited.md", edited, researcherCustom},
 		{"appended.md", appended, researcherCustom},
@@ -2171,9 +2230,11 @@ func TestClassifyResearcherFile(t *testing.T) {
 		{"other-model.md", otherModel, researcherKitGenerated},
 		{"former-other-model.md", formerOtherModel, researcherKitGenerated},
 		{"prior-other-model.md", priorOtherModel, researcherKitGenerated},
+		{"outgoing-other-model.md", outgoingOtherModel, researcherKitGenerated},
 		{"current-other-model.md", currentOtherModel, researcherKitGenerated},
 		{"cross-generation.md", crossGeneration, researcherCustom},
 		{"prior-cross-generation.md", priorCrossGeneration, researcherCustom},
+		{"outgoing-cross-generation.md", outgoingCrossGeneration, researcherCustom},
 		{"int-model.md", intModel, researcherCustom},
 		{"unsafe-model.md", unsafeModel, researcherCustom},
 		{"no-model.md", noModel, researcherCustom},
@@ -2326,6 +2387,49 @@ func TestResearcherMigrationPreservesModelSelection(t *testing.T) {
 	}
 	if !strings.Contains(string(fresh), "MARKER-ROLE-"+RoleResearcher) {
 		t.Errorf("the reinstalled researcher lost its refreshed kit body")
+	}
+
+	global = t.TempDir()
+	outgoing, err := agentMarkdown(&roleDoc{
+		Path:        "roles/researcher.md",
+		ID:          RoleResearcher,
+		Description: "Fixture researcher — investigates independently.",
+		Skills:      []string{SkillWebResearch, SkillDocsResearch, SkillPapersResearch},
+		Body:        fixtureRoleBody(RoleResearcher),
+	}, specForID(RoleResearcher), modelInherit)
+	if err != nil {
+		t.Fatalf("composing the outgoing researcher: %v", err)
+	}
+	outgoing = strings.Replace(outgoing, currentResearcherTail(), userOwnedValidationResearcherTail, 1)
+	outgoing = strings.Replace(outgoing, "model: inherit\n", "model: sonnet\n", 1)
+	if !strings.HasSuffix(outgoing, userOwnedValidationResearcherTail) || !strings.Contains(outgoing, "model: sonnet\n") {
+		t.Fatal("the outgoing-generation fixture edits did not apply")
+	}
+	outgoingPath := filepath.Join(global, "agents", RoleResearcher+".md")
+	writeFileT(t, outgoingPath, outgoing, 0o644)
+
+	res, err = runInstall(t, kit, global, false, nil)
+	if err != nil {
+		t.Fatalf("migrating an outgoing-generation researcher with a selected model: %v", describeInstallErr(err))
+	}
+	if !res.Plan.Complete() {
+		t.Errorf("a recognized outgoing-generation researcher with a valid model edit should migrate Complete:\n%s", res.Plan.Describe())
+	}
+	fresh, err = os.ReadFile(outgoingPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if front, err = frontmatterBlock(string(fresh)); err != nil {
+		t.Fatalf("fresh researcher: %v", err)
+	}
+	if !strings.Contains(front, "model: sonnet") {
+		t.Errorf("the migrated outgoing-generation researcher lost the preserved selection:\n%s", front)
+	}
+	if strings.HasSuffix(string(fresh), userOwnedValidationResearcherTail) {
+		t.Error("the migrated outgoing-generation researcher kept its frozen outgoing tail instead of the refreshed current one")
+	}
+	if !strings.Contains(string(fresh), "validation runs only through the validator") {
+		t.Errorf("the migrated outgoing-generation researcher lost the refreshed note's validator-owned validation wording")
 	}
 
 	global = t.TempDir()

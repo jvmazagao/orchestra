@@ -4,8 +4,9 @@ Runbook operatório, em português, do fluxo **por tarefa** de branch,
 commit e pull request da
 skill `commit-pr` ([`skills/commit-pr/SKILL.md`](../skills/commit-pr/SKILL.md)),
 concedida apenas ao maestro. Ele fixa o gatilho exato, os passos
-estreitos, os sinais de parada, o dono da validação e o que pode — e o
-que não pode — ser prometido sobre prompts de permissão nos dois hosts
+estreitos, os sinais de parada, por onde a validação corre e o que
+pode — e o que não pode — ser prometido sobre prompts de permissão
+nos dois hosts
 com instalador (OpenCode e Claude Code). Documentação apenas: nada aqui
 é executado por agente algum, e nada aqui edita configuração de host —
 a configuração manual futura descrita abaixo é sua, feita por você.
@@ -83,10 +84,9 @@ será executada, e sujeita às regras efetivas de permissão do host
    um conjunto que não bate com a tarefa é sinal de parada, não
    algo para ajustar por conta própria.
 4. **Commit honesto.** A mensagem diz o que mudou e para qual tarefa;
-   nunca afirma verificação que não rodou. Quando os checks são
-   reservados a você — como neste repositório —, a mensagem não
-   sugere que validação alguma correu ou passou antes do commit. A
-   validação é do usuário (abaixo) — o commit não a substitui.
+   nunca afirma verificação que não rodou. A mensagem não sugere que
+   validação alguma correu ou passou antes do commit — a validação
+   corre pelo validator (abaixo), e o commit não a substitui.
 5. **Push — incluído no pedido de PR; fora do pedido só de commit.**
    Um pedido de abrir PR carrega o push do branch da tarefa — não
    se pede escopo separado e redundante para ele. Um pedido apenas
@@ -124,9 +124,9 @@ escopo.
   formas não-canônicas escapam de padrões exatos e ampliam o que
   roda.
 - **Hooks que validam:** um hook (pre-commit, pre-push) pode rodar
-  validação automática que nenhum agente tem permissão de rodar —
-  pare e reporte diante de validação automática não permitida;
-  nunca contorne nem desative o hook (`--no-verify` é proibido).
+  validação automática — validação corre pelo validator, nunca dentro
+  deste fluxo; pare e reporte, nunca contorne nem desative o hook
+  (`--no-verify` é proibido).
 
 ## Sinais de parada
 
@@ -149,21 +149,25 @@ de histórico compartilhado, operações destrutivas ou de reescrita
 de histórico, passos de release, manipulação de segredos — e nunca
 executar testes, lint, format ou qualquer validação.
 
-## Nenhum agente roda validação — os comandos são seus
+## A validação corre pelo validator — nunca pelo fluxo
 
-Nenhum agente — maestro incluso — executa Bazel, Gazelle, format,
-lint, testes ou qualquer wrapper/Make target que os invoque. O fluxo
-commit-pr apenas **propõe os comandos exatos** e interpreta os
-resultados que você fornecer. Neste repositório, os comandos
-pós-fluxo são seus, por exemplo:
+O fluxo commit-pr não roda Bazel, Gazelle, format, lint, testes ou
+qualquer wrapper/Make target que os invoque — o maestro tampouco os
+roda por conta deste fluxo: a validação corre pelo validator,
+despachado pelo maestro fora do fluxo, e o dispatch autoriza os
+checks pertinentes — o validator dita a lista exata uma vez para o
+registro e a roda sem pergunta conversacional; todo prompt que o
+runtime ou as instruções efetivas levantam é honrado. Onde as regras
+efetivas do operador reservam a execução a você, o validator entrega
+os comandos exatos e interpreta os resultados que você fornecer.
+Neste repositório, os checks pós-fluxo vão ao validator, por exemplo:
 
 ```sh
 make changed                       # fmt-check + vet + test (alvo padrão)
 go run ./cmd/agentsync validate    # valida o kit no diretório atual
 ```
 
-Rode-os você mesmo; nenhum agente os executa, e nenhum commit afirma
-verificação que não rodou.
+Nenhum commit afirma verificação que não rodou.
 
 ## Permissões: o que é verdade hoje
 
@@ -318,7 +322,7 @@ Este runbook **não promete ausência de prompts** em nenhum host:
 
 O que ele promete é só isto: o fluxo só começa com pedido explícito
 seu; os passos são estreitos e auditáveis; os sinais de parada são
-respeitados; nenhum agente roda validação — os comandos são seus; e
+respeitados; a validação corre pelo validator, nunca pelo fluxo; e
 nenhum prompt levantado pelo runtime é contornado. Se um prompt que
 você gostaria de evitar permanece, isso é uma lacuna a reportar — não
 um bypass a improvisar.

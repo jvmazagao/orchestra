@@ -309,7 +309,11 @@ func permissionsFor(spec roleSpec) []permRule {
 		externalDir = builderExternalDirRules()
 	}
 
-	rules := []permRule{baseDeny()}
+	baseRule := baseDeny()
+	if maestro || scout || researcher {
+		baseRule = permRule{key: "*", value: permAsk}
+	}
+	rules := []permRule{baseRule}
 	rules = append(rules,
 		permRule{key: "read", value: readRules()},
 		permRule{key: "glob", value: permAllow},
@@ -465,9 +469,10 @@ enforcement of the role above. Treat every rule as binding:
   directory stays denied for the builder.
 - ".env" files are never read or changed without approval;
   ".env.example" files are safe to read.
-- The permissions list is ordered: the broad default deny comes first
-  and specific carve-outs follow it, so a later, more specific rule
-  wins for its action and resource pattern.
+- The permissions list is ordered: a broad default rule comes first
+  — ask for maestro, scout, and researcher, deny for every other
+  role — and specific carve-outs follow it, so a later, more
+  specific rule wins for its action and resource pattern.
 
 Where the role text above is more ambitious than these permissions, the
 permissions win.

@@ -68,8 +68,8 @@ Every install includes the mandatory context-task skill; the rest are chosen
 
 ## Contributing
 
-Development — running from source, approval-gated validation,
-packaging, releases — is documented in
+Development — running from source, validation delegated to the
+validator role, packaging, releases — is documented in
 [docs/contributing.md](docs/contributing.md); single maintainer
 [@jvmazagao](https://github.com/jvmazagao).
 

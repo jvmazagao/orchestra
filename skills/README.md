@@ -35,7 +35,7 @@ checks that every referenced skill exists at `skills/<name>/SKILL.md`.
 
 **context-task** (`skills/context-task/SKILL.md`): Assembles the single, bounded navigational brief (~2000 tokens, file:line/URI evidence) at task start. Maestro assembles it once; ranger, designer, builder, and scout consume it without rebuilding it. Prioritizes ai-memory/external corpus as navigation base when enabled; queries it once with provenance (URI/page), status, evidence; verifies claims against current project source; explicitly records "not enabled" or "unavailable" status. Discovers applicable design-system skill (may be host-installed outside repo); only host-confirmed load is usable (kit role references indicate intent, not runtime grant). Consults applicable host-loaded design-system skill first, else project design docs/tokens/components by file path, else verified source patterns. Records externally applicable project instructions (AGENTS.md, CLAUDE.md) as evidence (authority when confirmed loaded for the run; noted if found but not loaded). Does **not** pretend exact file ownership before discovery: when the request does not name exact files, the brief records ownership as "open — to be resolved by ranger's read-only impact tree and maestro's reconciliation," never an invented path. States non-overwrite boundaries, acceptance criteria, and explicit stop conditions/query budget (one scan per area, not exhaustive). Never executes discovered scripts without explicit authorization.
 
-**commit-pr** (`skills/commit-pr/SKILL.md`): the per-task Git and pull-request workflow skill, granted to the maestro alone — kit-authored. Applied only on the user's explicit request: never speculatively, never as a default finishing step, and never part of the brief — context-task remains the single initial brief skill. Its steps span the task rather than sitting only at its end: the branch may be created from an agreed base before implementation begins — the one step that may come early — while the commit follows review, and push and pull request follow completion. Its authorization is task-scoped: it covers exactly the one task named, never a later task, session, or subagent call. It routes an execution flow (review, stage, commit, push, PR) rather than producing a document, and it grants nothing: every Git/PR shell call runs under the run's effective rules (under OpenCode the installer composes a narrow, static Git/PR allowlist over the maestro's ask-based shell — a convenience, never task enforcement and never a promise the host skips a prompt; approval per call still applies wherever the effective rules require it; under Claude Code the installer writes no permission rule, so calls follow the session's existing settings; a conflict is reported, never bypassed), and validation stays the user's — the flow proposes the exact commands and interprets user-provided results only. Under OpenCode it is granted in maestro's skill allowlist; under Claude Code it is preloaded for maestro through the documented `skills` field; a kit role other than maestro that references it fails both installs loudly. The operator-facing runbook (em português) is [docs/commit-pr-runbook.md](../docs/commit-pr-runbook.md).
+**commit-pr** (`skills/commit-pr/SKILL.md`): the per-task Git and pull-request workflow skill, granted to the maestro alone — kit-authored. Applied only on the user's explicit request: never speculatively, never as a default finishing step, and never part of the brief — context-task remains the single initial brief skill. Its steps span the task rather than sitting only at its end: the branch may be created from an agreed base before implementation begins — the one step that may come early — while the commit follows review, and push and pull request follow completion. Its authorization is task-scoped: it covers exactly the one task named, never a later task, session, or subagent call. It routes an execution flow (review, stage, commit, push, PR) rather than producing a document, and it grants nothing: every Git/PR shell call runs under the run's effective rules (under OpenCode the installer composes a narrow, static Git/PR allowlist over the maestro's ask-based shell — a convenience, never task enforcement and never a promise the host skips a prompt; approval per call still applies wherever the effective rules require it; under Claude Code the installer writes no permission rule, so calls follow the session's existing settings; a conflict is reported, never bypassed), and validation is never the flow's — it runs only through the validator, and where the operator's effective rules reserve execution for the user, the validator hands the user the exact commands and interprets user-provided results only. Under OpenCode it is granted in maestro's skill allowlist; under Claude Code it is preloaded for maestro through the documented `skills` field; a kit role other than maestro that references it fails both installs loudly. The operator-facing runbook (em português) is [docs/commit-pr-runbook.md](../docs/commit-pr-runbook.md).
 
 **web-research** (`skills/web-research/SKILL.md`): Bounded live-web
 investigation method for the researcher principal — one or two
@@ -84,9 +84,12 @@ it — `references/` subdirectory included — as a starter
 skill for the user's own opt-in use: granted to no fixed role, never
 preloaded, invoked by name in a session, and refused loudly if a kit
 role tries to reference it. Its check mode and checklist suggest
-running the project's evals and an OKF validator; the operator runs
-those suggestions — validation belongs to the user, and no composed
-agent executes evals, validators, builds, or tests.
+running the project's evals and an OKF validator; those suggestions
+go to the validator — validation runs only through the validator,
+no other composed agent executes evals, validators, builds, or
+tests, and where the operator's effective rules reserve execution
+for the user, the validator hands the user the exact commands and
+interprets the results the user supplies.
 
 **no-ai-slop** (`skills/no-ai-slop/SKILL.md`): an upstream writing
 skill, not authored with the kit — it ships its own `eval.md` and
@@ -158,11 +161,14 @@ included where the criteria or policies reach), separates coverage
 from availability (configured, partial, not located, or blocked),
 preserves the repo's mandated entry points where effective (an
 absent or conflicting wrapper goes to the user's decision, never a
-bypass), proposes the entire exact list for the user's one approval,
-runs only the approved checks and only where the project's effective
-rules allow (list approval is not shell authorization; in agent-kit
-the user owns all validation, so there it proposes the exact commands
-and interprets user-provided results only), never edits, invents no
+bypass), states the entire exact list once for the record, runs the
+checks it bounds without a conversational approval gate and only
+where the project's effective rules allow (the stated list is not
+shell authorization: every prompt the runtime or the effective
+instructions raise is honored, and where the operator's effective
+rules reserve execution for the user, the validator hands the user
+the exact commands and interprets user-provided results only),
+never edits, invents no
 missing infrastructure (uncovered criteria stay unverified;
 provisioning is a separately scoped, approved builder task), and
 reports per-check pass/fail/not-checked verdicts — a human-judgment

@@ -3,7 +3,7 @@ type: Reference
 title: contributing — developing, checking, packaging, and releasing orchestra
 description: >-
   The developer guide for the orchestra repository: running the CLI
-  from source, the approval-gated validation suite, the validate-only
+  from source, the validation suite, the validate-only
   architecture and role-workflow model, the starter-skill catalog,
   local packaging, and the human-published release pipeline.
 tags: [orchestra, contributing, development, reference]
@@ -32,18 +32,23 @@ Two standing rules frame everything below:
   designer, builder, scout) run no checks and never any script or
   workflow as a proxy. The validator derives the exact relevant
   check list from the task's criteria and this repository's declared
-  entry points, proposes that entire list for the user's one
-  approval, and runs only the approved checks, only where the run's
-  effective rules allow. A list approval grants no shell permission
-  by itself: every call follows the session's effective approvals —
-  nothing in this document, the CI, or a list approval implies one.
+  entry points, states that entire list once for the record — no
+  conversational approval gate; maestro's dispatch is the
+  authorization — and runs the stated checks, only where the run's
+  effective rules allow. A stated list grants no shell permission
+  by itself: every call follows the session's effective rules and
+  runtime permissions — nothing in this document, the CI, or a
+  stated list implies one, and a check the effective rules disallow
+  returns not-checked.
   Where the operator or a runtime permission reserves execution to
   the user, the validator hands off the exact commands, reports them
   as not-checked, and interprets user-provided results only.
-  Formatter writes are never part of a read-only check run — each
-  needs its own explicit approval — and checks stay off the network
-  and away from real installs except as explicitly consented,
-  separately scoped steps. The commands below are documentation; the
+  Formatter writes and other mutations of project files are never
+  part of a plain check run — each needs its own explicit approval;
+  a check that writes only its own normal local caches is still a
+  check, and no hard read-only filesystem sandbox is promised — and
+  checks stay off the network and away from real installs except as
+  explicitly consented, separately scoped steps. The commands below are documentation; the
   one declared machine-run place is the pull-request CI, which no
   agent triggers as a proxy.
 
@@ -213,13 +218,13 @@ python3 -m unittest discover -s scripts -p test_install_bootstrap.py
 The unittest suite is offline and standard-library-only: `curl`,
 `uname`, `tar`, the sha256 tool, and the extracted candidate are
 fakes on a scratch `PATH`; nothing touches the network or any global
-path, so the suite sits inside the ordinary approval-gated model
-above. A real bootstrap — network download and writes into the real
+path, so the suite sits inside the ordinary check model above. A
+real bootstrap — network download and writes into the real
 `$HOME` — never rides along inside a check list: it is its own step,
 run only with explicit consent. The script's tar usage (`-O`, `--`,
 per-member listing) targets both GNU tar and bsdtar; that runtime
-behavior, like the installer itself, is established only by user
-validation.
+behavior, like the installer itself, is established only by an
+actual run.
 
 `install.sh` is not packaged: `scripts/package_orchestra.sh` puts
 only the executable and its `kit/` into a bundle, the release
@@ -373,20 +378,23 @@ effective — an absent or conflicting wrapper is reported for the
 user's decision, never bypassed. Where no checks are provisioned it
 invents none: the uncovered criteria stay unverified, and
 provisioning missing validation is a separately scoped, approved
-builder task, never a validator edit. It proposes the entire exact
-list for the user's one approval, runs only the approved checks and
-only where the project's effective rules allow — list approval is
-not shell authorization; each shell call still requires the per-call
-approval the runtime or the effective instructions demand — and
-reports per-check pass/fail/not-checked verdicts (a check that is a
+builder task, never a validator edit. It states the entire exact
+list once for the record, runs the checks it bounds without a
+conversational approval gate — maestro's dispatch is the
+authorization — and only where the project's effective rules allow;
+the stated list is not shell authorization: every prompt the runtime
+or the effective instructions raise is honored, and a check the
+effective rules disallow returns not-checked — and reports
+per-check pass/fail/not-checked verdicts (a check that is a
 human judgment: supported, uncertain, or not-tested) with functional
 traceability to maestro, which owns the fixes — never a readiness
 claim, and a finding is attributed to the change only with evidence,
 otherwise undetermined, known debt cutting neither way. It makes no
 edits, and there is no declaration schema or runner;
-`roles/validator.md` carries the v1 contract. Where an operator
-reserves validation for the user, the validator proposes the exact
-commands and interprets user-provided results only.
+`roles/validator.md` carries the v1 contract. Where an operator's
+effective rules reserve execution for the user, the validator hands
+the user the exact commands and interprets user-provided results
+only.
 
 Outside that flow, the researcher is a separate, independent
 interactive research principal the user invokes directly (for example
@@ -491,8 +499,10 @@ The ten:
   existing settings; a conflict is reported, never bypassed).
   Validation is never
   this flow's: it never executes tests, lint, format, or any
-  validation — it proposes the exact commands and interprets
-  user-provided results only. The operator-facing runbook is
+  validation — validation runs through the validator everywhere, and
+  where the operator's effective rules reserve execution for the
+  user, the validator hands the user the exact commands and
+  interprets user-provided results only. The operator-facing runbook is
   [commit-pr-runbook.md](commit-pr-runbook.md) (em português).
 - **web-research**, **docs-research**, **papers-research** — the
   researcher's three source-type research methods, preloaded for the
@@ -509,9 +519,11 @@ The ten:
   subdirectory included — as an opt-in starter skill the user
   invokes by name in a session, and a kit role that references it
   fails both installs loudly. Its own text suggests running project
-  evals and an OKF validator; those are checks — the validator's
-  approval-gated list or the user's own run, never the session that
-  invoked the skill.
+  evals and an OKF validator; those are checks — they go to the
+  validator, per the rule that validation runs only through the
+  validator: never the session that invoked the skill, and where the
+  operator's effective rules reserve execution for the user, the
+  user's own run of the exact commands the validator hands over.
 - **no-ai-slop** — an upstream writing skill, not authored with the
   kit; it edits drafts into sharper, more human prose or flags
   AI-slop patterns without rewriting, and it backs the builder alone,

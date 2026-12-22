@@ -85,8 +85,9 @@ implement → review.
   skills even when a stack skill has been granted to the run — builder does
   not use it). Its `shell` is approval-gated and filesystem-only —
   never verification: post-implementation validation assessment is
-  delegated by maestro to the validator, and where an operator
-  reserves validation, it stays the user's.
+  delegated by maestro to the validator, and where the operator's
+  effective rules reserve execution, the validator hands the user
+  the exact commands and interprets user-provided results only.
 - **`roles/researcher.md`**: tier `strong`, capabilities `read, search,
   shell, web`. Optional: maestro triggers it, before or after ranger and
   before or after designer when a plan exists, on a specific, identified
@@ -247,9 +248,11 @@ mapping from canonical tool names, because no such adapter exists (§3).
 The generated `permissions` value is an ordered list of `{action,
 resource, effect}` objects, matching OpenCode V2's documented schema
 (`opencode.ai/docs/agents`, `opencode.ai/docs/permissions`):
-`permissions.go`'s `permissionsListNode` emits a broad base deny first,
-followed by each role's carve-outs in order, since OpenCode matches
-the list in order and the last matching entry wins. This replaced an
+`permissions.go`'s `permissionsListNode` emits a broad base rule
+first — `ask` for maestro, scout, and researcher, `deny` for every
+other role — followed by each role's carve-outs in order, since
+OpenCode matches the list in order and the last matching entry
+wins. This replaced an
 earlier nested-mapping shape that OpenCode's own migration
 documentation (`opencode.ai/docs/migrate-v1`) identifies as the
 legacy, pre-V2 format. The installer's tests (`permissions_test.go`)
