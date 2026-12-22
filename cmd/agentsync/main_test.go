@@ -620,8 +620,8 @@ func TestUpdateQuietTextShortSummaryKeepsActionNotes(t *testing.T) {
 	}
 	res := updateResultFixture()
 	for _, banned := range []string{
-		res.BundleDir,       // the new bundle path is verbose-only
-		"command link",      // link detail is verbose-only
+		res.BundleDir,        // the new bundle path is verbose-only
+		"command link",       // link detail is verbose-only
 		"race-free deletion", // the full retention notice is verbose-only
 	} {
 		if strings.Contains(got, banned) {
