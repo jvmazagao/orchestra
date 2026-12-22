@@ -3,6 +3,8 @@
 #
 # Suggested one-liner (this file is designed to be piped straight to sh):
 #   curl -qfsSL https://raw.githubusercontent.com/jvmazagao/orchestra/main/install.sh | sh
+# For the technical trace instead of the quiet default:
+#   curl -qfsSL https://raw.githubusercontent.com/jvmazagao/orchestra/main/install.sh | sh -s -- --verbose
 #
 # What it does, and just as deliberately what it does NOT do:
 #   * Resolves the latest stable release of jvmazagao/orchestra WITHOUT
@@ -36,12 +38,22 @@
 #     archive is never unpacked to disk; the Go updater re-downloads,
 #     re-verifies, and strictly re-extracts the whole bundle itself
 #     (the duplicate download is accepted by design).
-#   * Only then runs <candidate> update </dev/null> and propagates its
-#     exit code. Every global install decision — HOME layout, an
-#     unknown existing CLI at ~/.local/bin/orchestra, PATH shadowing,
-#     PATH advice — belongs to the Go updater (orchestra update), and
-#     is never duplicated here. This script itself never writes
-#     anything outside its own temporary directory.
+#   * Only then runs <candidate> update </dev/null> — forwarding
+#     --verbose only when this script itself was invoked with it —
+#     and propagates its exit code. Every global install decision —
+#     HOME layout, an unknown existing CLI at ~/.local/bin/orchestra,
+#     PATH shadowing, PATH advice — belongs to the Go updater
+#     (orchestra update), and is never duplicated here. This script
+#     itself never writes anything outside its own temporary
+#     directory.
+#
+# Output: quiet by default — this script itself prints nothing on
+# the success path; the updater it hands off to owns the user-facing
+# summary and any PATH note. --verbose adds this script's technical
+# trace (each bootstrapping, fetch, redirect, digest, and handoff
+# step, plus the closing lines) and forwards --verbose to the updater
+# for its full detail. Errors are never quieted: every refusal dies
+# loudly on stderr with a nonzero exit.
 #
 # Trust model: integrity is the release own SHA256SUMS over anonymous
 # public HTTPS — the same model the Go updater documents; no signature,
@@ -119,6 +131,16 @@ die() {
     exit 1
 }
 
+# log LINE: the installer's technical progress trace, printed only
+# under --verbose. The quiet default prints nothing at all from this
+# script on the success path — the updater owns the user-facing
+# summary; curl is already silent, and every integrity or network
+# failure still dies loudly through die() on stderr.
+log() {
+    [ "$verbose" -eq 1 ] || return 0
+    printf 'install.sh: %s\n' "$*"
+}
+
 # ---- private temporary directory ---------------------------------------
 # Everything this script ever writes lives under tmp_dir (mktemp -d:
 # exclusive, 0700); it is removed on every exit path, including
@@ -135,8 +157,18 @@ trap 'cleanup; exit 1' HUP INT TERM
 
 # ---- preflight (all read-only, all before any network) ----------------
 
-[ "$#" -eq 0 ] ||
-    die "this installer takes no arguments (got $#); pipe it to sh as shown in the header comment of the file"
+# The one accepted argument is --verbose; anything else refuses
+# before any network request. Quiet by default: the technical trace
+# (each fetch, redirect, and digest step) prints only under --verbose,
+# curl is already silent, and every failure still dies loudly on
+# stderr.
+verbose=0
+for _arg in "$@"; do
+    case $_arg in
+        --verbose) verbose=1 ;;
+        *) die "this installer takes no arguments except --verbose (got $_arg); pipe it to sh as shown in the header comment of the file" ;;
+    esac
+done
 
 [ -n "${HOME:-}" ] ||
     die "HOME is not set; the orchestra updater manages only ~/opt and ~/.local/bin under HOME"
@@ -188,7 +220,7 @@ tmp_dir=$(mktemp -d "$tmp_base/orchestra-install.XXXXXXXX") ||
 [ -n "$tmp_dir" ] && [ -d "$tmp_dir" ] ||
     die "mktemp returned an unusable directory — refusing"
 
-printf 'install.sh: bootstrapping orchestra for %s/%s\n' "$goos" "$goarch"
+log "bootstrapping orchestra for $goos/$goarch"
 
 # ---- HTTP helpers -------------------------------------------------------
 # One request, never curl -L: headers to tmp_dir/headers, body to a
@@ -324,7 +356,7 @@ fetch_asset() {
                 [ -n "$_fa_loc" ] ||
                     die "a redirect (HTTP $http_code) without exactly one Location header — refusing"
                 _fa_url=$(normalize_redirect "$_fa_loc" "$_fa_url")
-                printf 'install.sh: following redirect %s\n' "$_fa_url" >&2
+                log "following redirect $_fa_url"
                 ;;
             *)
                 die "unexpected HTTP status $http_code downloading ${_fa_dest##*/} — refusing"
@@ -363,7 +395,7 @@ esac
 printf '%s\n' "$tag" | grep -Eq "$tag_pattern" ||
     die "the resolved release tag ($tag) is not a valid orchestra release tag — expected v1.2.3 style (v, a digit, then only letters digits . _ - +, at most 64 characters) — refusing"
 
-printf 'install.sh: latest stable release: %s\n' "$tag"
+log "latest stable release: $tag"
 
 # ---- fixed asset names (exactly what scripts/package_orchestra.sh writes)
 bundle_base="orchestra-$tag-$goos-$goarch"
@@ -383,7 +415,7 @@ download_base="https://$github_host/$repo_slug/releases/download/$tag/"
 # anything multibyte anyway); a NUL byte breaks an awk line in practice
 # and fails closed through the same shape checks.
 
-printf 'install.sh: downloading %s\n' "$sums_name"
+log "downloading $sums_name"
 fetch_asset "$download_base$sums_name" "$tmp_dir/$sums_name" "$sums_max_bytes"
 
 sums_size=$(wc -c < "$tmp_dir/$sums_name" | tr -cd '0-9')
@@ -441,7 +473,7 @@ printf '%s\n' "$expected_digest" | grep -Eq '^[0-9a-f]{64}$' ||
 
 # ---- platform tarball -----------------------------------------------------
 
-printf 'install.sh: downloading %s\n' "$tarball_name"
+log "downloading $tarball_name"
 fetch_asset "$download_base$tarball_name" "$tmp_dir/$tarball_name" "$tar_max_bytes"
 
 tar_size=$(wc -c < "$tmp_dir/$tarball_name" | tr -cd '0-9')
@@ -452,7 +484,7 @@ tar_size=$(wc -c < "$tmp_dir/$tarball_name" | tr -cd '0-9')
 
 # Digest comparison against the manifest entry — computed, never
 # `<tool> -c`, so no untrusted manifest path is ever opened by the tool.
-printf 'install.sh: verifying %s against %s\n' "$tarball_name" "$sums_name"
+log "verifying $tarball_name against $sums_name"
 if [ "$sha_tool" = sha256sum ]; then
     actual_digest=$(sha256sum "$tmp_dir/$tarball_name" | awk '{print $1}')
 else
@@ -527,21 +559,34 @@ chmod 700 "$candidate" ||
 # CLI, a PATH shadow, a damaged prior bundle) is decided — and refused —
 # by the Go updater itself. stdin is /dev/null so a piped
 # `curl | sh` never leaks its own script stream into the updater; the
-# updater is non-interactive and needs no input. The updater re-checks
-# the release end to end and performs every global write itself; this
+# updater is non-interactive and needs no input. The updater runs with
+# its quiet default unless this script was given --verbose, in which
+# case exactly that flag is forwarded. The updater re-checks the
+# release end to end and performs every global write itself; this
 # script never execs the candidate (exec would bypass the cleanup trap),
 # and it propagates the updater exit code exactly.
 
-printf 'install.sh: checksum verified; running orchestra %s update (it re-verifies the release itself and performs every global check and write)\n' "$tag"
+log "checksum verified; running orchestra $tag update (it re-verifies the release itself and performs every global check and write)"
 updater_status=0
-"$candidate" update </dev/null || updater_status=$?
+if [ "$verbose" -eq 1 ]; then
+    "$candidate" update --verbose </dev/null || updater_status=$?
+else
+    "$candidate" update </dev/null || updater_status=$?
+fi
 if [ "$updater_status" -ne 0 ]; then
     printf 'install.sh: orchestra update exited with status %d — the install did not complete; install.sh itself wrote nothing outside its temporary directory\n' "$updater_status" >&2
     exit "$updater_status"
 fi
 
-printf 'install.sh: done. orchestra is installed through the managed layout (a bundle under ~/opt plus the ~/.local/bin/orchestra link; the updater above reports the details).\n'
-printf 'install.sh: start with: orchestra version — and, if ~/.local/bin is missing from your PATH, the updater above printed the export line to add yourself.\n'
+# No closing line in the quiet default: the updater above already
+# printed its own summary and any PATH note, and duplicating them is
+# exactly what this script must not do — its last output on a quiet
+# success is nothing at all. --verbose keeps the full closing as part
+# of its trace.
+if [ "$verbose" -eq 1 ]; then
+    printf 'install.sh: done. orchestra is installed through the managed layout (a bundle under ~/opt plus the ~/.local/bin/orchestra link; the updater above reports the details).\n'
+    printf 'install.sh: start with: orchestra version — and, if ~/.local/bin is missing from your PATH, the updater above printed the export line to add yourself.\n'
+fi
 
 }
 

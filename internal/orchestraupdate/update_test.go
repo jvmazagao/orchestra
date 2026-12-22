@@ -538,3 +538,107 @@ func TestUpdateDownloadsThroughAllowlistedRedirect(t *testing.T) {
 		t.Fatalf("link = %q (err=%v), want %q", got, rerr, bin)
 	}
 }
+
+// phaseNames renders a phase slice for failure messages.
+func phaseNames(phases []Phase) string {
+	names := make([]string, len(phases))
+	for i, p := range phases {
+		switch p {
+		case PhaseChecking:
+			names[i] = "checking"
+		case PhaseDownloading:
+			names[i] = "downloading"
+		case PhaseInstalling:
+			names[i] = "installing"
+		default:
+			names[i] = fmt.Sprintf("phase(%d)", int(p))
+		}
+	}
+	return strings.Join(names, " ")
+}
+
+// TestUpdateSignalsPhases pins the OnPhase contract: a real install
+// signals exactly downloading (immediately before the release assets
+// are fetched) then installing (immediately before extraction and
+// publication), an already-up-to-date run signals nothing at all,
+// and a failing run reports only the phases it actually reached —
+// the callback observes, it never reorders or cancels.
+func TestUpdateSignalsPhases(t *testing.T) {
+	t.Run("fresh install", func(t *testing.T) {
+		home := realTemp(t)
+		base, _ := newReleaseServer(t, releaseFixture{tag: "v0.9.1"})
+		var phases []Phase
+		opts := updateOpts(base, home, "")
+		opts.OnPhase = func(p Phase) { phases = append(phases, p) }
+		if _, err := Run(opts); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if len(phases) != 2 || phases[0] != PhaseDownloading || phases[1] != PhaseInstalling {
+			t.Fatalf("phases = [%s], want exactly [downloading installing]", phaseNames(phases))
+		}
+	})
+	t.Run("already up to date signals nothing", func(t *testing.T) {
+		home := realTemp(t)
+		installFakeBundle(t, home, "v0.9.1", true)
+		base, _ := newReleaseServer(t, releaseFixture{tag: "v0.9.1"})
+		var phases []Phase
+		opts := updateOpts(base, home, filepath.Join(home, ".local", "bin"))
+		opts.OnPhase = func(p Phase) { phases = append(phases, p) }
+		if _, err := Run(opts); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if len(phases) != 0 {
+			t.Fatalf("phases = [%s], want none — nothing is downloaded or installed", phaseNames(phases))
+		}
+	})
+	t.Run("a checksum failure reached only downloading", func(t *testing.T) {
+		home := realTemp(t)
+		good := goodBundleTarGz(t, "v0.9.1", testGoos, testGoarch)
+		tampered := append([]byte{}, good...)
+		tampered[len(tampered)/2] ^= 0xff
+		base, _ := newReleaseServer(t, releaseFixture{
+			tag:     "v0.9.1",
+			tarball: tampered,
+			sums:    distSumsText(good, "v0.9.1", testGoos, testGoarch),
+		})
+		var phases []Phase
+		opts := updateOpts(base, home, "")
+		opts.OnPhase = func(p Phase) { phases = append(phases, p) }
+		if _, err := Run(opts); err == nil {
+			t.Fatal("the tampered tarball must fail the run")
+		}
+		if len(phases) != 1 || phases[0] != PhaseDownloading {
+			t.Fatalf("phases = [%s], want [downloading] only — the run failed before installing", phaseNames(phases))
+		}
+	})
+	t.Run("a nil callback changes nothing", func(t *testing.T) {
+		home := realTemp(t)
+		base, _ := newReleaseServer(t, releaseFixture{tag: "v0.9.1"})
+		res, err := Run(updateOpts(base, home, ""))
+		if err != nil {
+			t.Fatalf("Run without OnPhase: %v", err)
+		}
+		if res.Tag != "v0.9.1" || !res.LinkCreated {
+			t.Fatalf("Result = %+v, want the same fresh install as a callback-less run", res)
+		}
+	})
+}
+
+// TestKeptBundleNoticeCarriesTheRetentionPrefix pins the renderer
+// contract behind the CLI's quiet default: the kept-previous-bundle
+// notice Run appends opens with RetentionNoticePrefix — the marker
+// that lets a quiet rendering show that one warning in a shorter
+// actionable form while a verbose rendering prints the notice in
+// full.
+func TestKeptBundleNoticeCarriesTheRetentionPrefix(t *testing.T) {
+	home := realTemp(t)
+	installFakeBundle(t, home, "v0.8.0", true)
+	base, _ := newReleaseServer(t, releaseFixture{tag: "v0.9.1"})
+	res, err := Run(updateOpts(base, home, ""))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !hasNotice(res, RetentionNoticePrefix) {
+		t.Fatalf("notices = %v, want the kept-bundle notice to open with %q", res.Notices, RetentionNoticePrefix)
+	}
+}

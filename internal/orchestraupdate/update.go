@@ -90,6 +90,24 @@ import (
 	"agentkit/internal/kit"
 )
 
+// Phase is one coarse progress phase of an update run — the
+// vocabulary a caller renders however it likes, because this package
+// itself never prints. PhaseChecking is the run's initial state: a
+// caller that wants an initial line renders it BEFORE Run begins,
+// and Run signals only the transitions that follow, each exactly
+// once, synchronously on the calling goroutine — PhaseDownloading
+// immediately before the release assets are fetched, PhaseInstalling
+// immediately before the bundle is extracted, verified, published,
+// and linked. An already-up-to-date run signals nothing, and a run
+// that fails signals only the phases it actually reached.
+type Phase int
+
+const (
+	PhaseChecking Phase = iota
+	PhaseDownloading
+	PhaseInstalling
+)
+
 type Options struct {
 	Home string
 
@@ -102,6 +120,12 @@ type Options struct {
 	HTTPClient *http.Client
 
 	Path string
+
+	// OnPhase, when non-nil, receives the run's phase transitions
+	// (see Phase). Optional and purely informational: nil changes no
+	// behavior, and a callback only observes — it can slow a run, but
+	// never reorder or cancel one.
+	OnPhase func(Phase)
 }
 
 type Result struct {
@@ -188,6 +212,21 @@ func (o Options) withDefaults() Options {
 	}
 	return o
 }
+
+// phase signals one phase transition to the caller's callback, if any.
+func (o Options) phase(p Phase) {
+	if o.OnPhase != nil {
+		o.OnPhase(p)
+	}
+}
+
+// RetentionNoticePrefix opens the kept-previous-bundle notice Run
+// appends when an update leaves a prior bundle in place — the one
+// warning a quiet default still renders, in a shorter actionable form,
+// while a verbose rendering prints the notice verbatim. The prefix is
+// the shared marker that lets a renderer tell the two apart without
+// truncating arbitrary notice text.
+const RetentionNoticePrefix = "the previous bundle "
 
 func checkPlatform(goos, goarch string) error {
 	if !supportedPlatforms[goos+"/"+goarch] {
@@ -311,6 +350,7 @@ func Run(o Options) (res *Result, finalErr error) {
 		}
 	}()
 
+	o.phase(PhaseDownloading)
 	sumsData, err := fetchAsset(o, sumsAsset, sumsMaxBytes)
 	if err != nil {
 		finalErr = fmt.Errorf("downloading %s: %v — nothing was installed", sumsName, err)
@@ -337,6 +377,7 @@ func Run(o Options) (res *Result, finalErr error) {
 		}
 	}
 
+	o.phase(PhaseInstalling)
 	extractDir := filepath.Join(staging, "extract")
 	if err := os.Mkdir(extractDir, 0o755); err != nil {
 		finalErr = fmt.Errorf("creating the extraction directory under the staging area: %v", err)
@@ -377,7 +418,7 @@ func Run(o Options) (res *Result, finalErr error) {
 	}
 
 	if old != nil && old.BundleDir != bundleDir {
-		res.Notices = append(res.Notices, fmt.Sprintf("the previous bundle %s was kept — this updater never deletes a prior version (race-free deletion cannot be guaranteed with Go's standard-library APIs) and does not verify old bundle contents, so it offers no deletion command for it: once you have confirmed the new version runs via %s, inspect the old directory yourself and remove it yourself if you no longer want it", old.BundleDir, linkPath))
+		res.Notices = append(res.Notices, fmt.Sprintf("%s%s was kept — this updater never deletes a prior version (race-free deletion cannot be guaranteed with Go's standard-library APIs) and does not verify old bundle contents, so it offers no deletion command for it: once you have confirmed the new version runs via %s, inspect the old directory yourself and remove it yourself if you no longer want it", RetentionNoticePrefix, old.BundleDir, linkPath))
 	}
 	res.PathMissing = !pathHasDir(o.Path, linkDir)
 	return res, nil

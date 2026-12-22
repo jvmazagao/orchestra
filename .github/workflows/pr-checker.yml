@@ -1,11 +1,11 @@
-# pr-checker.yml — the repository's pull-request validation workflow,
-# and the one user-approved place where validation runs without a
-# person at the keyboard. It exists so an open PR reports the status
-# of its true merge result before review. It grants agents nothing:
-# per CLAUDE.md's "Operator boundary" (hard rule), agents in every
-# session still never run validation, and never run this workflow, a
-# Make target, or any script as a proxy for it. This file is CI, not
-# an agent permission.
+# pr-checker.yml — the repository's pull-request validation workflow:
+# the one declared place where validation runs as machine execution, a
+# GitHub Actions job on the PR's true merge result, so an open PR
+# reports that status before review. This file is CI, not an agent
+# permission: it grants agents nothing, and no agent triggers this
+# workflow, a Make target, or any script as a proxy for it. The
+# agents' validation policy is stated separately, in the composed
+# role instructions (AGENTS.base.md) and CLAUDE.md.
 #
 # Trigger: ONLY the "pull_request" event — opened, synchronize
 # (every new push), reopened, and ready_for_review (a draft promoted
@@ -34,9 +34,8 @@
 # github.event.number, a GitHub-assigned integer no PR author
 # controls.
 #
-# What it runs — exactly two commands, the whole user-approved CI
-# exception to CLAUDE.md's operator boundary, each as its own named
-# step:
+# What it runs — exactly two commands, the repository's declared CI
+# validation, each as its own named step:
 #   1. make changed — fmt-check + vet + test, the Makefile's full
 #      verification pass (no Bazel, no npm; the opt-in ast-check
 #      target is deliberately not part of `changed`).

@@ -24,6 +24,14 @@ tags are published today.
 curl -qfsSL https://raw.githubusercontent.com/jvmazagao/orchestra/main/install.sh | sh
 ```
 
+The script takes exactly one optional argument, `--verbose`, which
+adds its own technical trace and is forwarded to the updater it
+hands off to for the full detail:
+
+```sh
+curl -qfsSL https://raw.githubusercontent.com/jvmazagao/orchestra/main/install.sh | sh -s -- --verbose
+```
+
 The bootstrap becomes available once the branch carrying it is
 merged to `main` and a stable release is published whose binaries
 include the current `update` command (older release binaries without
@@ -52,13 +60,19 @@ amd64/x86_64 or arm64/aarch64 is refused before any network request.
   mismatch, a hostile archive member — aborts before the candidate
   runs: the script fails closed and writes nothing outside its own
   temporary directory.
-- Runs `<candidate> update </dev/null>` and propagates its exit
-  code. Every global decision belongs to that updater: the `~/opt`
-  + `~/.local/bin` layout, refusing an unknown existing CLI at
-  `~/.local/bin/orchestra`, refusing a different `orchestra` earlier
-  on `PATH`, keeping the previous bundle, and never editing your
-  `PATH` or shell configuration — the export line is printed for
-  you when needed.
+- Runs `<candidate> update </dev/null>` — forwarding `--verbose`
+  only when the script itself was invoked with it — and propagates
+  its exit code. Every global decision belongs to that updater:
+  the `~/opt` + `~/.local/bin` layout, refusing an unknown existing
+  CLI at `~/.local/bin/orchestra`, refusing a different `orchestra`
+  earlier on `PATH`, keeping the previous bundle, and never editing
+  your `PATH` or shell configuration — the export line is printed
+  for you when needed.
+
+**Output.** Quiet by default: on success the script itself prints
+nothing — the updater it hands off to prints the short summary and
+any `PATH` note. Failures are never quieted: every refusal or
+error dies on stderr with a nonzero exit.
 
 **Duplicate downloads; latest is not pinned.** The updater
 re-resolves and re-downloads the release itself: the bootstrap
@@ -226,10 +240,11 @@ orchestra install opencode --global --dry-run
 orchestra install claude --global --dry-run
 ```
 
-Updating is `orchestra update`; removing is `uninstall
-opencode|claude|cli`. Every command's exact contract is documented
-in [cli/features/](cli/features/index.md). No step of any of this
-requires Go — the binary and its updater are in the release.
+Updating is `orchestra update` (`--verbose` for the full detail);
+removing is `uninstall opencode|claude|cli`. Every command's exact
+contract is documented in [cli/features/](cli/features/index.md).
+No step of any of this requires Go — the binary and its updater
+are in the release.
 
 ## Verification status
 

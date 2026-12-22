@@ -3,7 +3,7 @@ type: Reference
 title: contributing — developing, checking, packaging, and releasing orchestra
 description: >-
   The developer guide for the orchestra repository: running the CLI
-  from source, the operator-run validation suite, the validate-only
+  from source, the approval-gated validation suite, the validate-only
   architecture and role-workflow model, the starter-skill catalog,
   local packaging, and the human-published release pipeline.
 tags: [orchestra, contributing, development, reference]
@@ -27,12 +27,25 @@ Two standing rules frame everything below:
   and the code seem to disagree, the code wins
   ([design/source-of-truth.md](design/source-of-truth.md)). Nothing
   in the repository loads, parses, or auto-syncs this file.
-- **Validation belongs to a person at the keyboard — never to an
-  agent.** Agents never run these checks, in any session, harness,
-  or integration, and never any script or workflow as a proxy; local
-  checks are the operator's, run by hand, and the commands below are
-  documentation — nothing runs them for you. The one machine-run
-  place is the pull-request CI, described with the checks below.
+- **Validation is delegated once, to the validator role — and to
+  nothing else.** Maestro and the implementation roles (ranger,
+  designer, builder, scout) run no checks and never any script or
+  workflow as a proxy. The validator derives the exact relevant
+  check list from the task's criteria and this repository's declared
+  entry points, proposes that entire list for the user's one
+  approval, and runs only the approved checks, only where the run's
+  effective rules allow. A list approval grants no shell permission
+  by itself: every call follows the session's effective approvals —
+  nothing in this document, the CI, or a list approval implies one.
+  Where the operator or a runtime permission reserves execution to
+  the user, the validator hands off the exact commands, reports them
+  as not-checked, and interprets user-provided results only.
+  Formatter writes are never part of a read-only check run — each
+  needs its own explicit approval — and checks stay off the network
+  and away from real installs except as explicitly consented,
+  separately scoped steps. The commands below are documentation; the
+  one declared machine-run place is the pull-request CI, which no
+  agent triggers as a proxy.
 
 ## Running from source
 
@@ -92,7 +105,7 @@ carrying the four platform bundles and their checksums; until one
 exists they fail with that exact explanation, and older release
 binaries without the `update` command do not self-update.
 
-## Checks — run by you, by hand
+## Checks
 
 The Make targets are the canonical verification entry points
 ([Makefile](../Makefile)):
@@ -154,29 +167,33 @@ nothing is written without the variable.
 The comment-policy runner carries its own stub-based unit suite,
 [`scripts/test_ast_check_summary.py`](../scripts/test_ast_check_summary.py)
 — it stubs both lanes and never runs the real `go` or ast-grep
-binaries — wired into no Make target; the operator runs it
-directly, like the bootstrap suite below:
+binaries — wired into no Make target; it runs directly, like the
+bootstrap suite below:
 
 ```sh
 python3 scripts/test_ast_check_summary.py
 ```
 
-The operator boundary is a hard rule of this repository, and it is
-broader than any one project file: every validation run belongs to a
-person at the keyboard, with no agent exception. No agent — in any
-session, harness, or integration — runs these targets, `orchestra
-validate`, any workflow, or any script as a proxy for them. The one
-machine-run place is the pull-request workflow
+The validation boundary is a rule of this repository's role model,
+and it lives in the composed instructions, not only in this guide:
+[`AGENTS.base.md`](../AGENTS.base.md) — the base every composed agent
+carries — lets no role but the validator execute a check, and the
+validator only where the project's effective rules allow the run.
+Maestro and the implementation roles run none of these targets, no
+workflow, and no script as a proxy. The one declared machine-run
+place is the pull-request workflow
 [`pr-checker.yml`](../.github/workflows/pr-checker.yml): it triggers
 on pull requests only (opened, pushed to, reopened, or promoted from
 draft to ready), checks out GitHub's merge ref for the PR with
 `contents:read` only and no persisted credentials, and runs exactly
 `make changed` and `go run ./cmd/agentsync validate`, nothing else —
 no merge, no push, no release, no scripts. That is a machine executor
-on GitHub Actions, not an agent permission.
+on GitHub Actions, not an agent permission: no agent triggers it, and
+nothing this document says about it grants one.
 
-`orchestra validate` therefore runs in exactly two places: by you,
-locally, from a checkout or a packaged bundle; and in that PR CI,
+`orchestra validate` therefore runs in exactly two places: locally,
+from a checkout or a packaged bundle — typed by you, or run by the
+validator only under the approval model above; and in that PR CI,
 against each PR's merge result. The release workflow runs nothing
 like it — the checks behind a published Release belong to the person
 publishing it.
@@ -185,7 +202,7 @@ publishing it.
 
 The root [`install.sh`](../install.sh) and
 [`scripts/test_install_bootstrap.py`](../scripts/test_install_bootstrap.py)
-carry their own operator-run checks, deliberately outside the Make
+carry their own standalone checks, deliberately outside the Make
 targets — no Makefile change wires them in:
 
 ```sh
@@ -196,11 +213,13 @@ python3 -m unittest discover -s scripts -p test_install_bootstrap.py
 The unittest suite is offline and standard-library-only: `curl`,
 `uname`, `tar`, the sha256 tool, and the extracted candidate are
 fakes on a scratch `PATH`; nothing touches the network or any global
-path. No agent has ever executed the script, the suite, or a real
-bootstrap — every run, including the two commands above, is the
-operator's. The script's tar usage (`-O`, `--`, per-member listing)
-targets both GNU tar and bsdtar; that runtime behavior, like the
-installer itself, is established only by user validation.
+path, so the suite sits inside the ordinary approval-gated model
+above. A real bootstrap — network download and writes into the real
+`$HOME` — never rides along inside a check list: it is its own step,
+run only with explicit consent. The script's tar usage (`-O`, `--`,
+per-member listing) targets both GNU tar and bsdtar; that runtime
+behavior, like the installer itself, is established only by user
+validation.
 
 `install.sh` is not packaged: `scripts/package_orchestra.sh` puts
 only the executable and its `kit/` into a bundle, the release
@@ -413,9 +432,11 @@ The installers' own tests check that generated files decode to the
 intended structures and that write/rollback behaviors are bounded;
 the tests do not run OpenCode or Claude Code themselves, so neither
 installer claims observed runtime enforcement. Under both
-integrations the operator rule still reserves all validation for the
-user: no composed agent executes Bazel, Gazelle, format, lint,
-tests, or any wrapper that invokes them.
+integrations validation follows the composed roles' own
+instructions: only the validator executes checks, and only where the
+run's effective rules allow — no other composed agent executes
+Bazel, Gazelle, format, lint, tests, or any wrapper that invokes
+them.
 
 ## The starter-skill catalog
 
@@ -468,9 +489,9 @@ The ten:
   and never a promise the host skips a prompt; under Claude Code the
   installer writes no permission rule, so calls follow the session's
   existing settings; a conflict is reported, never bypassed).
-  Validation stays the
-  user's everywhere: the flow never executes tests, lint, format, or
-  any validation — it proposes the exact commands and interprets
+  Validation is never
+  this flow's: it never executes tests, lint, format, or any
+  validation — it proposes the exact commands and interprets
   user-provided results only. The operator-facing runbook is
   [commit-pr-runbook.md](commit-pr-runbook.md) (em português).
 - **web-research**, **docs-research**, **papers-research** — the
@@ -488,8 +509,9 @@ The ten:
   subdirectory included — as an opt-in starter skill the user
   invokes by name in a session, and a kit role that references it
   fails both installs loudly. Its own text suggests running project
-  evals and an OKF validator; the operator runs those — no composed
-  agent executes evals or validators.
+  evals and an OKF validator; those are checks — the validator's
+  approval-gated list or the user's own run, never the session that
+  invoked the skill.
 - **no-ai-slop** — an upstream writing skill, not authored with the
   kit; it edits drafts into sharper, more human prose or flags
   AI-slop patterns without rewriting, and it backs the builder alone,
@@ -653,8 +675,12 @@ are that person's manual acts in the GitHub UI.
 `orchestra update` is implemented directly in Go
 ([`cmd/agentsync`](../cmd/agentsync/main.go) plus
 `internal/orchestraupdate`), with no shell script involved. It
-takes no flags, never resolves a kit source, and works from a public
-checkout via `go run ./cmd/agentsync update`. Exit codes: `0`
+takes exactly one optional flag, `--verbose` — the quiet default
+prints a short summary plus the notes that need attention, and the
+flag adds the progress phases and the full detail lines — and still
+no version pin, no `--dry-run`, no `--kit`; it never resolves a kit
+source, and works from a public checkout via
+`go run ./cmd/agentsync update [--verbose]`. Exit codes: `0`
 success (including already up to date), `1` any failure or safety
 refusal, `2` usage error.
 

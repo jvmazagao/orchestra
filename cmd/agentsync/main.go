@@ -87,7 +87,7 @@ Usage:
   orchestra install claude --global [--kit path] [--dry-run] [--skills list]
   orchestra models opencode --global [--kit path] [--dry-run]
   orchestra plugin install opencode-subagent-sidebar --global [--kit path] [--dry-run]
-  orchestra update
+  orchestra update [--verbose]
   orchestra version
 
 Commands:
@@ -235,6 +235,13 @@ Flags (uninstall cli):
 Flags (interactive):
   (none)              every flow renders its own terminal prompts; a run
                       without an interactive terminal fails closed
+
+Flags (update):
+  --verbose           print the progress phases and the full detail
+                      lines — paths, the command link, every notice;
+                      the default prints one short summary line plus
+                      only the notes that need your attention, and
+                      errors always keep their actionable reasons
 
 Model choices (install opencode / models opencode):
   - No default or inherited model is ever written. Who gets prompted:
@@ -613,8 +620,17 @@ Update behavior (update):
     confirmed working. No shell configuration file is ever edited;
     when ~/.local/bin is missing from PATH the export line is printed
     for the user to add themselves.
-  - update takes no flags and needs no kit source, so it works from a
-    public checkout via: go run ./cmd/agentsync update
+  - Output is quiet by default: one short summary line on success or
+    already-up-to-date, plus only the notes that need your attention —
+    a kept previous bundle (in a short actionable form), a missing
+    ~/.local/bin on PATH, a cleanup warning — while errors always keep
+    their actionable refusal reasons. --verbose adds the progress
+    phases, the installed paths, the command-link details, and every
+    notice in full; the interactive menu renders the same run as a
+    spinner animation with no technical log lines at all.
+  - update accepts only the --verbose flag and needs no kit source,
+    so it works from a public checkout via:
+    go run ./cmd/agentsync update [--verbose]
   - Exit codes: 0 success (including already up to date), 1 any
     failure or safety refusal, 2 usage error.
 
@@ -827,71 +843,171 @@ func runValidate(args []string) int {
 	return 1
 }
 
-func runUpdate(args []string) int {
+// updateFlags parses "orchestra update"'s only flag. Split from
+// runUpdate so the grammar is pinnable without running the updater:
+// --verbose (or --verbose=true) is accepted, anything else — an
+// unknown flag or a positional argument — is a usage error; a truly
+// malformed flag list still exits 2 from the flagset's ExitOnError
+// before this function can return.
+func updateFlags(args []string) (verbose bool, usageErr error) {
 	fs := flag.NewFlagSet("update", flag.ExitOnError)
-
+	verboseFlag := fs.Bool("verbose", false, "print the progress phases and the full detail lines; the default is a short summary plus only the notes that need your attention")
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 {
-		fmt.Fprintf(os.Stderr, "orchestra update: unexpected argument %q\n", fs.Arg(0))
-		return 2
+		return false, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
-	return updateCore()
+	return *verboseFlag, nil
 }
 
-func updateCore() int {
+func runUpdate(args []string) int {
+	verbose, err := updateFlags(args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "orchestra update: %v\n", err)
+		return 2
+	}
+	return updateCore(verbose)
+}
+
+func updateCore(verbose bool) int {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "orchestra update: the home directory cannot be determined: %v\n", err)
 		return 1
 	}
-	res, err := orchestraupdate.Run(orchestraupdate.Options{
+	opts := orchestraupdate.Options{
 		Home: home,
 		Path: os.Getenv("PATH"),
-	})
+	}
+	if verbose {
+		fmt.Println("checking for updates...")
+		opts.OnPhase = updateVerbosePhase
+	}
+	res, err := orchestraupdate.Run(opts)
 	if err != nil {
 		printUpdateError(err)
 		return 1
 	}
-	printUpdateResult(res)
+	printUpdateResult(res, verbose)
 	return 0
 }
 
-func printUpdateError(err error) {
-	switch typed := err.(type) {
-	case *orchestraupdate.KitInvalidError:
-		fmt.Fprintf(os.Stderr, "orchestra update: %s\n", typed.Error())
-		for _, problem := range typed.Problems {
-			fmt.Fprintf(os.Stderr, "  - %v\n", problem)
-		}
-	case *orchestraupdate.RefusedError:
-		fmt.Fprintf(os.Stderr, "orchestra update: %s\n", typed.Error())
-		for _, reason := range typed.Reasons {
-			fmt.Fprintf(os.Stderr, "  - %s\n", reason)
-		}
-	default:
-		fmt.Fprintf(os.Stderr, "orchestra update: %v\n", err)
+// updateVerbosePhaseLine renders one updater phase as a --verbose log
+// line; phases with no line of their own render nothing. Pure so the
+// vocabulary is pinnable without running the updater.
+func updateVerbosePhaseLine(p orchestraupdate.Phase) string {
+	switch p {
+	case orchestraupdate.PhaseDownloading:
+		return "downloading the release bundle...\n"
+	case orchestraupdate.PhaseInstalling:
+		return "installing the update...\n"
 	}
+	return ""
 }
 
-func printUpdateResult(res *orchestraupdate.Result) {
+// updateVerbosePhase prints one updater phase as a --verbose log line;
+// the quiet default renders nothing while the run works. The initial
+// checking phase prints before Run begins, so the callback only
+// carries the transitions after it.
+func updateVerbosePhase(p orchestraupdate.Phase) {
+	fmt.Print(updateVerbosePhaseLine(p))
+}
+
+func printUpdateError(err error) {
+	fmt.Fprint(os.Stderr, updateErrorText(err))
+}
+
+// updateErrorText renders an update failure readably. Pure on
+// purpose: the direct command prints it to stderr, and the
+// interactive menu prints the same text through the UI's writer so
+// nothing interleaves — one renderer, two streams. The refusal
+// reasons and kit problems stay in full in every mode, because they
+// are the actionable part of the error.
+func updateErrorText(err error) string {
+	var b strings.Builder
+	switch typed := err.(type) {
+	case *orchestraupdate.KitInvalidError:
+		fmt.Fprintf(&b, "orchestra update: %s\n", typed.Error())
+		for _, problem := range typed.Problems {
+			fmt.Fprintf(&b, "  - %v\n", problem)
+		}
+	case *orchestraupdate.RefusedError:
+		fmt.Fprintf(&b, "orchestra update: %s\n", typed.Error())
+		for _, reason := range typed.Reasons {
+			fmt.Fprintf(&b, "  - %s\n", reason)
+		}
+	default:
+		fmt.Fprintf(&b, "orchestra update: %v\n", err)
+	}
+	return b.String()
+}
+
+func printUpdateResult(res *orchestraupdate.Result, verbose bool) {
+	if verbose {
+		fmt.Print(updateVerboseText(res))
+		return
+	}
+	fmt.Print(updateQuietText(res))
+}
+
+// updateQuietText is the default result rendering: one short summary
+// line plus only the notes that need the user's attention — the kept
+// previous bundle in a short actionable form (the updater's full
+// notice is verbose-only), every other notice, and the PATH export
+// line when ~/.local/bin is missing. Installed paths and command-link
+// details are --verbose-only.
+func updateQuietText(res *orchestraupdate.Result) string {
+	var b strings.Builder
 	if res.Already {
-		fmt.Printf("orchestra %s is already up to date at %s (link: %s)\n", res.Tag, res.BundleDir, res.LinkPath)
+		fmt.Fprintf(&b, "orchestra %s is already up to date\n", res.Tag)
 	} else {
-		fmt.Printf("orchestra %s installed at %s\n", res.Tag, res.BundleDir)
+		fmt.Fprintf(&b, "orchestra %s installed\n", res.Tag)
 	}
-	if res.LinkCreated {
-		fmt.Printf("command link created: %s -> %s\n", res.LinkPath, res.LinkTarget)
-	}
-	if res.LinkSwapped {
-		fmt.Printf("command link switched: %s -> %s\n", res.LinkPath, res.LinkTarget)
+	if res.OldBundleDir != "" && res.OldBundleDir != res.BundleDir {
+		fmt.Fprintf(&b, "note: the previous bundle %s was kept — this updater never deletes it; once the new version runs, remove the old directory yourself if you no longer want it\n", res.OldBundleDir)
 	}
 	for _, notice := range res.Notices {
-		fmt.Printf("note: %s\n", notice)
+		if strings.HasPrefix(notice, orchestraupdate.RetentionNoticePrefix) {
+			continue // rendered above in the short actionable form
+		}
+		fmt.Fprintf(&b, "note: %s\n", notice)
 	}
-	if res.PathMissing {
-		linkDir := filepath.Dir(res.LinkPath)
-		fmt.Printf("note: %s is not on your PATH; add it yourself, for example in your shell profile: export PATH=\"%s:$PATH\"\n", linkDir, linkDir)
+	appendUpdatePathNote(&b, res)
+	return b.String()
+}
+
+// updateVerboseText is the --verbose result rendering: every detail
+// line the updater reports — the installed path, the command-link
+// state, and every notice in full, exactly as before the quiet
+// default existed.
+func updateVerboseText(res *orchestraupdate.Result) string {
+	var b strings.Builder
+	if res.Already {
+		fmt.Fprintf(&b, "orchestra %s is already up to date at %s (link: %s)\n", res.Tag, res.BundleDir, res.LinkPath)
+	} else {
+		fmt.Fprintf(&b, "orchestra %s installed at %s\n", res.Tag, res.BundleDir)
 	}
+	if res.LinkCreated {
+		fmt.Fprintf(&b, "command link created: %s -> %s\n", res.LinkPath, res.LinkTarget)
+	}
+	if res.LinkSwapped {
+		fmt.Fprintf(&b, "command link switched: %s -> %s\n", res.LinkPath, res.LinkTarget)
+	}
+	for _, notice := range res.Notices {
+		fmt.Fprintf(&b, "note: %s\n", notice)
+	}
+	appendUpdatePathNote(&b, res)
+	return b.String()
+}
+
+// appendUpdatePathNote keeps the PATH warning in BOTH renderings: a
+// missing ~/.local/bin leaves the installed command unusable until
+// the user acts, so the quiet default never drops it.
+func appendUpdatePathNote(b *strings.Builder, res *orchestraupdate.Result) {
+	if !res.PathMissing {
+		return
+	}
+	linkDir := filepath.Dir(res.LinkPath)
+	fmt.Fprintf(b, "note: %s is not on your PATH; add it yourself, for example in your shell profile: export PATH=\"%s:$PATH\"\n", linkDir, linkDir)
 }
 
 func runInstall(args []string) int {

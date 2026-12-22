@@ -3,8 +3,11 @@ package terminalui
 import (
 	"bytes"
 	"errors"
+	"io"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"charm.land/huh/v2"
 )
@@ -236,5 +239,138 @@ func TestPrintWritesToOut(t *testing.T) {
 	(&UI{In: strings.NewReader(""), Out: &out}).Print("review line\n")
 	if out.String() != "review line\n" {
 		t.Errorf("Print = %q", out.String())
+	}
+}
+
+// ---- spinner (progress.go) ----------------------------------------------
+
+// animatedSpinner builds a spinner whose loop can never fire on its
+// own (an hour-long interval) and whose frames are deterministic;
+// tests drive tick() directly, so nothing here depends on timing.
+func animatedSpinner(out *bytes.Buffer) *Spinner {
+	return &Spinner{
+		Out:        out,
+		Frames:     []string{"a", "b", "c"},
+		Interval:   time.Hour,
+		IsTerminal: func(io.Writer) bool { return true },
+	}
+}
+
+// TestSpinnerPlainLinesWhenOutputIsNotATerminal pins the non-terminal
+// contract: a buffer (or any non-character-device writer) gets one
+// plain line per phase — no carriage returns, no ANSI, so a pipe or a
+// test log never collects escape garbage.
+func TestSpinnerPlainLinesWhenOutputIsNotATerminal(t *testing.T) {
+	var out bytes.Buffer
+	s := NewSpinner(&out)
+	s.Start("Checking for updates…")
+	s.SetLabel("Downloading bundle…")
+	s.SetLabel("Installing update…")
+	s.Stop()
+	want := "Checking for updates…\nDownloading bundle…\nInstalling update…\n"
+	if got := out.String(); got != want {
+		t.Fatalf("spinner output = %q, want exactly the three plain phase lines %q", got, want)
+	}
+}
+
+// TestSpinnerAnimatedFramesAndClearOnStop pins the terminal contract
+// deterministically: Start renders the first frame synchronously,
+// tick advances the cycle, SetLabel redraws the same line carrying
+// the new label, and Stop erases the line — after which nothing
+// renders anymore, on any path.
+func TestSpinnerAnimatedFramesAndClearOnStop(t *testing.T) {
+	var out bytes.Buffer
+	s := animatedSpinner(&out)
+	s.Start("Checking for updates…")
+	if got := out.String(); !strings.Contains(got, "a Checking for updates…") {
+		t.Fatalf("Start must render the first frame synchronously, got %q", got)
+	}
+	s.tick()
+	if got := out.String(); !strings.Contains(got, "b Checking for updates…") {
+		t.Fatalf("tick must advance the frame cycle, got %q", got)
+	}
+	s.SetLabel("Downloading bundle…")
+	if got := out.String(); !strings.Contains(got, "b Downloading bundle…") {
+		t.Fatalf("SetLabel must redraw the current line with the new label, got %q", got)
+	}
+	s.tick()
+	if got := out.String(); !strings.Contains(got, "c Downloading bundle…") {
+		t.Fatalf("the cycle continues from the same frame index, got %q", got)
+	}
+	s.Stop()
+	if got := out.String(); !strings.HasSuffix(got, clearLine) {
+		t.Fatalf("Stop must erase the animated line, got %q", got)
+	}
+	stopped := out.String()
+	s.tick()
+	s.SetLabel("Installing update…")
+	if out.String() != stopped {
+		t.Fatalf("a stopped spinner must write nothing more, got %q", out.String())
+	}
+}
+
+// TestSpinnerStopJoinsTheLoopAndIsIdempotent pins the lifecycle
+// guarantees: Stop returns only after the frame-loop goroutine has
+// exited (done is closed), a second Stop writes nothing, and the
+// plain form's Stop clears no line at all.
+func TestSpinnerStopJoinsTheLoopAndIsIdempotent(t *testing.T) {
+	var out bytes.Buffer
+	s := &Spinner{
+		Out:        &out,
+		Interval:   time.Millisecond,
+		IsTerminal: func(io.Writer) bool { return true },
+	}
+	s.Start("Checking for updates…")
+	s.Stop()
+	select {
+	case <-s.done:
+	default:
+		t.Fatal("Stop must join the frame loop before returning — done is still open")
+	}
+	after := out.String()
+	s.Stop()
+	if out.String() != after {
+		t.Fatalf("a second Stop must write nothing, got %q", out.String())
+	}
+	if !strings.HasSuffix(after, clearLine) {
+		t.Fatalf("the animated Stop must clear the line, got %q", after)
+	}
+
+	var plain bytes.Buffer
+	p := NewSpinner(&plain)
+	p.Start("Checking for updates…")
+	p.Stop()
+	if plain.String() != "Checking for updates…\n" {
+		t.Fatalf("the plain Stop clears no line, got %q", plain.String())
+	}
+}
+
+// TestWriterIsTerminalRecognizesOnlyCharDevices pins the fail-closed
+// default: a buffer and a regular file are never terminals, and a
+// Stat failure would fail closed the same way.
+func TestWriterIsTerminalRecognizesOnlyCharDevices(t *testing.T) {
+	if writerIsTerminal(&bytes.Buffer{}) {
+		t.Error("a buffer is not a terminal")
+	}
+	f, err := os.CreateTemp(t.TempDir(), "not-a-tty")
+	if err != nil {
+		t.Fatalf("create a regular file: %v", err)
+	}
+	defer f.Close()
+	if writerIsTerminal(f) {
+		t.Error("a regular file is not a terminal")
+	}
+}
+
+// TestNewSpinnerDefaults pins the constructor's fallbacks the plain
+// path already exercises: the default frame cycle and interval exist
+// even when no seam overrides them.
+func TestNewSpinnerDefaults(t *testing.T) {
+	s := NewSpinner(&bytes.Buffer{})
+	if len(s.frames()) == 0 {
+		t.Fatal("the default frame cycle must not be empty")
+	}
+	if s.interval() <= 0 {
+		t.Fatalf("the default interval must be positive, got %v", s.interval())
 	}
 }

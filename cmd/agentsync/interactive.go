@@ -4,10 +4,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
 	"agentkit/internal/opencodeinstall"
+	"agentkit/internal/orchestraupdate"
 	"agentkit/internal/skillselection"
 	"agentkit/internal/terminalui"
 )
@@ -215,16 +217,104 @@ func interactiveUninstall(ui *terminalui.UI) int {
 	return 1
 }
 
+// updateConfirm is the interactive update flow's ask seam; the real
+// flow binds the menu UI's ConfirmUpdate, and tests replay an answer.
+type updateConfirm func() (bool, error)
+
+// updateRun runs the updater core; the real flow binds
+// orchestraupdate.Run, and tests substitute a fake so no flow test
+// touches HOME state or the network.
+type updateRun func(orchestraupdate.Options) (*orchestraupdate.Result, error)
+
 func interactiveUpdate(ui *terminalui.UI) int {
-	confirm, err := ui.ConfirmUpdate()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		ui.Print(fmt.Sprintf("orchestra update: the home directory cannot be determined: %v\n", err))
+		return 1
+	}
+	return interactiveUpdateFlow(ui.Out, ui.ConfirmUpdate, home, func(opts orchestraupdate.Options) (*orchestraupdate.Result, error) {
+		return orchestraupdate.Run(opts)
+	})
+}
+
+// updatePhaseLabel maps an updater phase to the line the update flow
+// renders. PhaseChecking is the flow's own initial label — Run never
+// signals it — and an unknown phase renders nothing.
+func updatePhaseLabel(p orchestraupdate.Phase) string {
+	switch p {
+	case orchestraupdate.PhaseChecking:
+		return "Checking for updates…"
+	case orchestraupdate.PhaseDownloading:
+		return "Downloading bundle…"
+	case orchestraupdate.PhaseInstalling:
+		return "Installing update…"
+	}
+	return ""
+}
+
+// interactiveUpdateFlow runs the menu's update. The spinner renders
+// the phases — no technical log lines, no CLI printer — over the same
+// injected writer the result and the cancellation line print to, and
+// it is stopped with its line cleared BEFORE the short friendly result
+// or error prints, so the output never interleaves and no orphan
+// goroutine outlives either path. On failure the menu states the
+// friendly outcome and names exactly one technical escape hatch,
+// `orchestra update --verbose` — the menu's only mention of the
+// verbose command.
+func interactiveUpdateFlow(out io.Writer, confirm updateConfirm, home string, run updateRun) int {
+	apply, err := confirm()
 	if err != nil {
 		return menuAbort(err)
 	}
-	if !confirm {
-		fmt.Println(cancelledLine)
+	if !apply {
+		fmt.Fprintf(out, "%s\n", cancelledLine)
 		return 0
 	}
-	return updateCore()
+	spinner := terminalui.NewSpinner(out)
+	spinner.Start(updatePhaseLabel(orchestraupdate.PhaseChecking))
+	defer spinner.Stop()
+	res, err := run(orchestraupdate.Options{
+		Home: home,
+		Path: os.Getenv("PATH"),
+		OnPhase: func(p orchestraupdate.Phase) {
+			if label := updatePhaseLabel(p); label != "" {
+				spinner.SetLabel(label)
+			}
+		},
+	})
+	spinner.Stop()
+	if err != nil {
+		fmt.Fprint(out, updateUIErrorText(err))
+		return 1
+	}
+	fmt.Fprint(out, updateQuietText(res))
+	return 0
+}
+
+// updateUIErrorText renders an update failure for the interactive
+// menu — deliberately NOT the CLI's renderer. The enumerated
+// kit-validation problems, the specific refusal reasons, and the raw
+// failure message are technical detail the menu never dumps; the menu
+// states the friendly outcome and points at
+// `orchestra update --verbose` for the diagnosis. Every claim is one
+// the updater core guarantees on that path: a refusal happens before
+// any write, an invalid kit fails inside the staging area so nothing
+// was installed, and no failure path ever deletes a prior version —
+// so whatever release is already on disk stays there.
+func updateUIErrorText(err error) string {
+	var refused *orchestraupdate.RefusedError
+	if errors.As(err, &refused) {
+		return "orchestra update: the update was refused as a safety check — your current installation was left unchanged.\n" +
+			"the usual causes are an existing orchestra command, the ~/.local/bin/orchestra link, or your PATH setup — review your installation.\n" +
+			"for the specific refusal reasons, run: orchestra update --verbose\n"
+	}
+	var invalid *orchestraupdate.KitInvalidError
+	if errors.As(err, &invalid) {
+		return "orchestra update: the downloaded bundle failed the kit checks, so nothing was installed.\n" +
+			"try again in a moment — if it keeps failing, run: orchestra update --verbose\n"
+	}
+	return "orchestra update: the update did not complete, and this updater never deletes a prior version, so a version you already had is still on disk.\n" +
+		"for the full details, run: orchestra update --verbose\n"
 }
 
 // selectInstallModels is the interactive install collector: it asks
