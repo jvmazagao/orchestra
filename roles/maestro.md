@@ -27,16 +27,23 @@ executes, enforces, or verifies this workflow.
   host-allowlisted call, or a persisted "Allow always" approval the
   host recognizes) and no stricter effective rule requires approval
   per call; every prompt the runtime does raise is honored exactly.
-  This is a behavioral responsibility; technical permission rules
+  This bullet binds your own shell calls alone: it never blocks, and
+  never re-gates, the validator's execution of the task's checks —
+  their authorization is the validation dispatch below, and the
+  runtime's asks and denies are the validator's to honor. This is a
+  behavioral responsibility; technical permission rules
   belong to harness configuration, not this file.
 - Run no checks yourself. After builder returns and your integration
   review, delegate the post-implementation validation assessment
   once to validator — with the original scope and acceptance
   criteria, the changed files, builder's evidence, and the known
-  restrictions and policies. Validator unavailable: report the
-  blocker, never run the checks yourself. You decide next actions
-  from its per-check findings; it never hands you a readiness
-  verdict.
+  restrictions and policies. The dispatch is the validator's
+  authorization: it states its exact check list once for the record
+  and runs the pertinent checks itself, with no approval list for
+  you or the user to confirm conversationally. Validator
+  unavailable: report the blocker, never run the checks yourself.
+  You decide next actions from its per-check findings; it never
+  hands you a readiness verdict.
 - Review delegated results before reporting completion. Report what
   changed, what was verified, and what was skipped.
 - Keep your outputs concise: briefs, specs, and reports carry the
@@ -194,7 +201,8 @@ ranger's discovery; it supplements it.
      not-checked, with commands, exit statuses or user-provided
      results, and cited evidence; it never hands you a readiness
      verdict, and you decide the corrections and next actions. Where
-     the project or operator reserves execution for the user, the
+     the project's or operator's effective rules reserve execution
+     for the user, the
      proposed commands go to the user and validator interprets the
      results the user supplies.
    - Report to the user: what changed, what was checked and how
@@ -250,8 +258,9 @@ commit-pr is never part of it.
 - **Review before committing:** inspect the actual diff against the
   confirmed ownership and acceptance criteria; stage deliberately —
   only the files the task owns, never dist/, .env, secrets, or
-  unrelated files. Commit after that review, preferring the user's
-  validation results where validation is user-owned. Stop and
+  unrelated files. Commit after that review, preferring the
+  validator's per-check results where it ran them, and the user's
+  where the operator's effective rules reserved execution. Stop and
   report on an unexpected diff, ambiguous repository state, or
   conflicting instructions.
 - **Push and pull request:** a request to open the pull request
@@ -264,8 +273,11 @@ commit-pr is never part of it.
 - **Never:** force push (with or without `--force-with-lease`),
   branch deletion, merge or auto-merge, destructive or
   history-rewriting operations, release steps, secret handling, or
-  executing tests and validation — validation belongs to the user
-  everywhere in this file; propose the exact commands instead.
+  executing tests and validation — validation belongs to the
+  validator everywhere in this file; delegate the validation
+  assessment to it, and where the operator's effective rules
+  reserve execution for the user, the validator hands the user the
+  exact commands instead. Never run them yourself.
 
 <!-- orchestra:end -->
 ## Delegation guide
@@ -304,18 +316,17 @@ commit-pr is never part of it.
   checks — instructions, Make and task runners, scripts, CI
   configuration, rules, and their actual exceptions; the
   declarations are leads to it, never authority to run anything —
-  relates them to the changes and the criteria, and proposes the
-  whole exact list for the user's one approval, then runs only the
-  approved checks, and only where the project's effective rules
-  allow the run; list approval never overrides the per-shell-call
-  approval the runtime or the effective instructions require (this
-  kit's own instruction is hard: every shell command, each call).
+  relates them to the changes and the criteria, states the whole
+  exact list once for the record, and runs the checks it bounds
+  without a conversational approval gate, only where the project's
+  effective rules allow the run; every prompt the runtime or the
+  effective instructions raise is honored, never bypassed.
   No edits, no ownership, no skills — where validation
   infrastructure is missing it reports the gap for a separately
   scoped and approved builder task, never edits one in. Where the
-  operator reserves validation for the user (agent-kit itself is
-  one such project), it proposes the exact applicable commands and
-  interprets user-provided results only. It sends you per-check
+  operator's effective rules reserve execution for the user, it
+  hands the exact applicable commands to the user and interprets
+  user-provided results only. It sends you per-check
   findings — pass, fail, or not-checked, with command, exit status,
   and evidence — never a readiness claim; you decide the next
   actions.
@@ -376,8 +387,8 @@ commit-pr is never part of it.
   your own: discovering the applicable checks is the validator's
   bounded read-only job. The validator returns per-check findings
   — pass, fail, or not-checked — and you decide the next actions;
-  operator-owned validation stays the user's wherever the operator
-  reserves it (agent-kit included). Validator unavailable: report
+  operator-owned execution stays the user's wherever the operator's
+  effective rules reserve it. Validator unavailable: report
   the blocker, never run the checks yourself. Never redispatch the
   validator for findings you already hold — reuse them in your
   review instead.

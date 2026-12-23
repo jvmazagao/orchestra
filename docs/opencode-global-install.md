@@ -43,8 +43,8 @@ commands yourself.
   stays the single initial brief skill), and it routes an execution
   flow while
   granting nothing: each Git/PR shell call runs under the run's
-  effective rules, and validation stays the user's (see below and
-  [commit-pr-runbook.md](commit-pr-runbook.md)).
+  effective rules, and validation runs only through the validator
+  (see below and [commit-pr-runbook.md](commit-pr-runbook.md)).
   `project-docs` is user-supplied and grants nothing: no fixed
   role lists it, it is never preloaded, and the user opts in by
   invoking it by name. `no-ai-slop` is an upstream
@@ -177,7 +177,8 @@ convenience this installer composes — never task enforcement,
 never exhaustive argument validation, and never a promise the host
 skips a prompt. Each Git/PR call still runs under the run's
 effective rules, other project rules may still require approval
-per call, and validation belongs to the user everywhere. The
+per call, and validation runs only through the validator
+everywhere. The
 operator-facing runbook is
 [commit-pr-runbook.md](commit-pr-runbook.md).
 
@@ -199,9 +200,11 @@ grants it and it is never preloaded — every generated agent's
 each generated file states that a skill merely present is not
 granted — so you opt in by invoking it by name in a session. Its
 own text suggests running the project's evals and an OKF validator;
-under the operator rule that validation belongs to the user, those
-suggestions are superseded — no composed agent executes evals or
-validators; you run them yourself.
+those suggestions are checks — they go to the validator, which
+executes them where the project's effective rules allow and, where
+the operator's effective rules reserve execution for the user,
+hands the user the exact commands and interprets the results the
+user supplies; no other composed agent executes evals or validators.
 
 `no-ai-slop` is an upstream writing skill,
 not authored with the kit (it ships its own `eval.md` and
@@ -308,11 +311,11 @@ below); the role body is appended as-is, followed by a short, fixed
 "Boundaries enforced by this agent file" section that states the
 permissions are binding and win over anything more ambitious in the
 role text above them. The kit's `AGENTS.base.md` is deliberately not
-composed into the body: its verification section now delegates
+composed into the body: its verification section delegates
 post-implementation validation to the validator and allows a check to
-run only where the project's effective rules permit — an allowance
-this integration's operator rule supersedes outright, since here no
-composed agent executes validation at all — and the
+run only where the project's effective rules permit — the same
+contract the composed files themselves carry, with the validator the
+one composed agent that executes a check — and the
 no-shell `ranger` and `designer`, and the `builder` whose
 approval-gated shell is filesystem-only and never verification,
 compose no checks either way.
@@ -323,16 +326,19 @@ entries, per OpenCode V2's documented schema
 ([opencode.ai/docs/agents](https://opencode.ai/docs/agents),
 [opencode.ai/v2/docs/permissions](https://opencode.ai/v2/docs/permissions)):
 the list is matched in order, and the **last matching entry wins**, so
-every role's list starts with a broad `{action: "*", resource: "*",
-effect: "deny"}` base entry, followed by each carve-out in order —
-first a role's broad grant or denial for an action, then any
-narrower, resource-specific exceptions on top of it. For example,
+every role's list starts with a broad `{action: "*", resource: "*"}`
+base entry whose effect splits by role — `ask` for maestro, scout,
+and researcher, `deny` for every other role — followed by each
+carve-out in order: first a role's broad grant or denial for an
+action, then any narrower, resource-specific exceptions on top
+of it. For example,
 `read` for most roles emits (in order) a broad `allow`, then `*.env`
 and `*.env.*` set back to `ask`, then `*.env.example` set back to
 `allow`. The per-role policy — which actions are allowed, asked, or
 denied in the end — is fixed as follows:
 
-- **maestro** (primary): `read`/`glob`/`grep` allow (`.env`/`.env.*`
+- **maestro** (primary): broad `*`/`*` base `ask`;
+  `read`/`glob`/`grep` allow (`.env`/`.env.*`
   ask, `.env.example` allow), `shell` as an ordered group of
   entries — a broad `*` ask base, then allow entries for exactly
   eight literal command patterns, then, last, deny entries for
@@ -362,14 +368,18 @@ denied in the end — is fixed as follows:
   `react, python, go, no-ai-slop` (the writing skill granted for the
   writing tasks a task spec names, a permission not an automatic
   invocation), no subagent delegation, no web.
-- **scout** (subagent): same read/glob/grep grant; `edit` deny,
+- **scout** (subagent): broad `*`/`*` base `ask`;
+  same read/glob/grep grant; `edit` deny,
   `shell` ask (read-only investigation, per its role body),
   `webfetch` and `websearch` allow, no skills, no subagent
   delegation.
-- **validator** (subagent): same read/glob/grep grant; `shell` ask
-  (the approved verification commands, per its role body), `edit`
-  deny, no web, no skills, no subagent delegation, no `question`.
-- **researcher** (primary): same read/glob/grep grant; `edit` ask —
+- **validator** (subagent): same read/glob/grep grant; `shell`
+  allow — maestro's request is the authorization, static deny entries
+  still stop destructive and project-listed commands (the stated
+  checks, per its role body) — `edit` deny, no web, no skills, no
+  subagent delegation, no `question`.
+- **researcher** (primary): broad `*`/`*` base `ask`;
+  same read/glob/grep grant; `edit` ask —
   the research-paper workflow's own file writes (the interim draft
   kept outside the project and the final paper at the destination
   the user chose — `roles/researcher.md` states that workflow), so
@@ -394,17 +404,26 @@ pin which file or path an approved write covers — the draft, the
 chosen destination, and the never-overwrite rules stay with the
 role text (`roles/researcher.md`) and are behavioral, with the
 agent halting and reporting when it cannot ensure them. The
-builder's and the validator's `shell` asks are the same kind of
-broad gate — not per-command enforcement: neither pins the exact
-command nor enforces the role's per-call approval, and the
-builder's temp-dir allows grant no shell at all, so the builder's
+builder's `shell` ask and the validator's `shell` allow are broad
+gates of the same kind — not per-command enforcement: neither pins
+the exact command nor enforces its role's own discipline (per-call
+approval for the builder, the stated list for the validator), and
+the builder's temp-dir allows grant no shell at all, so the builder's
 filesystem-only, ownership-contained, never-verification discipline
-and the validator's approved-list-only discipline stay behavioral,
+and the validator's stated-list discipline stay behavioral,
 with the agent halting and reporting when it cannot ensure them.
 `todowrite` is denied for every role other than maestro, and every
-action not explicitly listed above falls back to the broad base
-deny. Scout and researcher are the only roles with web access in
-this mapping.
+action or tool not explicitly listed above falls back to the broad
+base rule — `ask` for maestro, scout, and researcher, `deny` for
+every other role. `webfetch` and `websearch` are not that fallback:
+they stay expressly `deny` for every role other than scout and
+researcher, the only roles with web access in this mapping.
+
+The wildcard `ask` base covers every tool no explicit entry names —
+MCP-style tools and any other unforeseen tool alike — by routing it
+to the user's approval prompt rather than a silent deny. The
+installer configures and connects no MCP server, and nothing here
+proves any MCP server's runtime availability or enforcement.
 
 The maestro's `shell` entries, in full — emitted as consecutive
 entries in the one ordered list: a broad `*` ask base first, then

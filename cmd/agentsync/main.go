@@ -282,8 +282,8 @@ Install behavior (opencode):
     role: no generated agent's skill allowlist grants it, a kit role
     that references it fails the install, and the user opts in by
     invoking it by name in a session; its suggested eval/validator
-    runs stay with the user, per the operator rule that validation
-    belongs to the user. no-ai-slop, the upstream writing skill that
+    runs go to the validator, per the operator rule that validation
+    runs only through the validator. no-ai-slop, the upstream writing skill that
     edits drafts into sharper, more human writing or detects AI-slop
     patterns without rewriting, backs the builder alone: the
     builder's skill allowlist grants it beside the stack skills, for
@@ -367,8 +367,9 @@ Install behavior (claude):
     researcher: Read, Grep, Glob, WebFetch, WebSearch, Write — Write
     for the research paper's own file writes — with no Bash, and no
     shell tool, for either scout or researcher; validator: Read, Grep,
-    Glob, Bash — Bash to vet and propose the verification commands, a
-    conditional availability bound only, never approval enforcement).
+    Glob, Bash — Bash to run the task's checks where the session's
+    rules allow, a conditional availability bound only, never
+    approval enforcement).
     maestro is generated without a tools line, which per Claude Code's
     documented frontmatter semantics leaves all tools available, and
     with the documented skills field preloading ONLY context-task
@@ -404,15 +405,19 @@ Install behavior (claude):
     nothing below it is read at all — the skip reason names only the
     unsafe anchor, and an unrelated tree behind a symlink is never
     read.
-  - Validation belongs to the user: no installed agent executes
-    Bazel, Gazelle, format, lint, tests, or any wrapper or Make
-    target that invokes them, not even via a delegated sub-agent. The
-    neutral maestro role now mandates a delegated post-implementation
-    validation assessment — maestro runs no checks itself — and the
-    generated maestro file's harness-specific note keeps that
-    boundary hard for this install: the validator proposes the exact
-    user-only commands and interprets the results the user supplies,
-    and maestro reviews read-only.
+  - Validation runs only through the validator: no other installed
+    agent executes Bazel, Gazelle, format, lint, tests, or any
+    wrapper or Make target that invokes them, not even via a
+    delegated sub-agent. The neutral maestro role mandates a
+    delegated post-implementation validation assessment — maestro
+    runs no checks itself — and the generated maestro file's
+    harness-specific note keeps that boundary hard for this install:
+    the validator states its exact check list once for the record
+    and runs it without a conversational approval gate — every
+    prompt the runtime raises is honored, and where the operator's
+    effective rules reserve execution for the user, it hands the
+    user the exact commands and interprets the results the user
+    supplies — while maestro reviews read-only.
   - The scout and researcher role texts promise read-only shell
     investigation; under this guardrail neither agent has a shell
     tool, so that is unsupported here — each generated file says so
@@ -427,18 +432,19 @@ Install behavior (claude):
     approval ever carries over to a later call — so the per-call
     approval, the ownership containment, and the halt-and-report
     discipline stay behavioral and are stated in the builder's
-    generated file, and the operator rule still reserves ALL
-    validation for the user: the builder never runs any check.
-  - The validator role text promises one approval of the whole check
-    list, then conditional execution of only the approved checks;
-    under this install its Bash tool is a coarse availability bound
-    only — whether a command runs, and whether anyone is asked
-    first, follow the session's existing permission rules, and the
-    list's one approval never overrides them — and the operator rule
-    still reserves ALL validation for the user, so the generated
-    validator proposes the exact whole list and interprets
-    user-provided results instead of running the validation suite
-    itself; its generated file says so.
+    generated file, and the operator rule routes ALL validation
+    through the validator: the builder never runs any check.
+  - The validator role text states the whole check list once for
+    the record and runs the checks it bounds without a
+    conversational approval gate; under this install its Bash tool
+    is a coarse availability bound only — whether a command runs,
+    and whether anyone is asked first, follow the session's
+    existing permission rules, and the stated list never overrides
+    them — so the generated validator runs the task's checks itself
+    where the session's rules allow, and hands the user the exact
+    commands and interprets user-provided results only where the
+    operator's effective rules reserve execution for the user; its
+    generated file says so.
   - Starter skills context-task, commit-pr, web-research,
     docs-research, papers-research, react, python, go, the kit's
     user-supplied project-docs, and the upstream no-ai-slop writing
@@ -448,8 +454,9 @@ Install behavior (claude):
     preloads project-docs or no-ai-slop, and a kit role that
     references either fails the install loudly; the user opts in by
     invoking them by name in a session, and project-docs's
-    suggested eval and OKF-validator runs stay with the user, per
-    the operator rule that validation belongs to the user. ranger,
+    suggested eval and OKF-validator runs go to the validator, per
+    the operator rule that validation runs only through the
+    validator. ranger,
     designer, scout, and validator cannot invoke them as skills
     (no skill-invocation tool; the files stay readable as plain
     text). maestro retains the skill-invocation tool and can invoke

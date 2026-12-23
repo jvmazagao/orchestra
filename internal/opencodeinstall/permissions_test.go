@@ -81,8 +81,32 @@ func TestPermissionsCoverEveryAction(t *testing.T) {
 		for _, id := range actionIDs {
 			ruleFor(t, rules, id)
 		}
-		if got := asFlat(t, ruleFor(t, rules, "*")); got != permDeny {
-			t.Errorf("role %s: base rule is %q, want broad deny", spec.id, got)
+		wantBase := permDeny
+		if spec.id == RoleMaestro || spec.id == RoleScout || spec.id == RoleResearcher {
+			wantBase = permAsk
+		}
+		if got := asFlat(t, ruleFor(t, rules, "*")); got != wantBase {
+			t.Errorf("role %s: base rule is %q, want %q", spec.id, got, wantBase)
+		}
+	}
+}
+
+func TestPermissionsWildcardBaseSplitsAskAndDenyRoles(t *testing.T) {
+	askRoles := map[string]bool{RoleMaestro: true, RoleScout: true, RoleResearcher: true}
+	for _, spec := range fixedRoles {
+		rules := permissionsFor(spec)
+		if rules[0].key != "*" {
+			t.Fatalf("role %s: first rule is %q, want the broad wildcard base kept first", spec.id, rules[0].key)
+		}
+		got := asFlat(t, rules[0])
+		if askRoles[spec.id] {
+			if got != permAsk {
+				t.Errorf("role %s: wildcard base = %q, want ask", spec.id, got)
+			}
+			continue
+		}
+		if got != permDeny {
+			t.Errorf("role %s: wildcard base = %q, want deny", spec.id, got)
 		}
 	}
 }
@@ -725,8 +749,12 @@ func TestAgentMarkdownFrontmatterOrderAndFields(t *testing.T) {
 			t.Fatalf("role %s: permissions list is empty", spec.id)
 		}
 
-		if a, r, e := perms[0][0], perms[0][1], perms[0][2]; a != "*" || r != "*" || e != permDeny {
-			t.Errorf("role %s: first entry = {%s %s %s}, want the broad base deny first", spec.id, a, r, e)
+		wantBase := permDeny
+		if spec.id == RoleMaestro || spec.id == RoleScout || spec.id == RoleResearcher {
+			wantBase = permAsk
+		}
+		if a, r, e := perms[0][0], perms[0][1], perms[0][2]; a != "*" || r != "*" || e != wantBase {
+			t.Errorf("role %s: first entry = {%s %s %s}, want the broad base %q first", spec.id, a, r, e, wantBase)
 		}
 
 		knownActions := map[string]bool{"*": true}
