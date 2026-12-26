@@ -50,6 +50,7 @@ var fixtureRoles = []struct {
 	{RoleScout, "strong", "[read, search, web, shell]"},
 	{RoleResearcher, "strong", "[read, search, web, shell, edit]"},
 	{RoleValidator, "strong", "[read, search, shell]"},
+	{RoleSentinel, "strong", "[read, search]"},
 }
 
 func writeKitFixture(t *testing.T, dir string, roleSkills map[string][]string) string {

@@ -6,7 +6,7 @@
 // All write commands are global-only, never touch project-level
 // configuration, and never blindly overwrite existing skill assets.
 // Existing global OpenCode agent files follow a fixed, user-confirmed
-// rule: the model line in each of the seven agents/<id>.md files is the
+// rule: the model line in each of the eight agents/<id>.md files is the
 // one field an install preserves — every other field is freshly
 // composed under that model, so a byte-identical file is a true no-op,
 // and a different regular file is REPLACED after a unique timestamped
@@ -21,7 +21,7 @@
 // explicit model choice only for NEW agents — agents whose global
 // file already exists keep their own files' models and are never
 // prompted, so a rerun with nothing new to create needs no terminal —
-// while orchestra models opencode deliberately prompts for all seven; a
+// while orchestra models opencode deliberately prompts for all eight; a
 // prompted run without an interactive terminal fails closed before
 // any write. The Claude Code install is non-interactive: every
 // agent is generated with Claude Code's documented "model: inherit",
@@ -109,7 +109,7 @@ Commands:
                       and update as terminal prompt flows over the exact
                       handlers the direct commands run; a real terminal is
                       required
-  models opencode     change ONLY the model of the seven globally installed,
+  models opencode     change ONLY the model of the eight globally installed,
                       agentsync-managed OpenCode agents; nothing else is
                       touched
   plugin install      install one named plugin into OpenCode V2 global
@@ -258,7 +258,7 @@ Model choices (install opencode / models opencode):
     composed), and an existing file without a valid model line refuses
     the run rather than being silently overwritten. With no new agents,
     install prompts nothing and runs non-interactively. models prompts
-    all seven fixed agents: it is a model-only update, so every agent
+    all eight fixed agents: it is a model-only update, so every agent
     gets an explicit new choice.
   - The documented ` + "`opencode models`" + ` command is invoked to list your available
     models (no undocumented flags are passed; there is no documented --json).
@@ -402,7 +402,7 @@ Install behavior (claude):
     duplicate definition) and the kit's agent is written, leaving
     exactly one definition of the name. An entry whose identity
     cannot be read safely (unreadable, malformed, no name, or a
-    symlink) skips EVERY agent — which of the seven names it defines
+    symlink) skips EVERY agent — which of the eight names it defines
     is unknowable, so no name is claimed — and a mapped name defined
     at multiple paths skips only that agent. Skip messages quote no
     file content. The scan is conditional on a safe anchor: when the
@@ -448,7 +448,7 @@ Install behavior (claude):
   - Starter skills context-task, commit-pr, web-research,
     docs-research, papers-research, react, python, go, the kit's
     user-supplied project-docs, and the upstream no-ai-slop writing
-    skill are copied into ~/.claude/skills/<id>/ — the same ten
+    skill are copied into ~/.claude/skills/<id>/ — the same thirteen
     starter skills the opencode install above copies, references/
     subdirectory included. No generated agent's skills field
     preloads project-docs or no-ai-slop, and a kit role that
@@ -526,7 +526,7 @@ Install behavior (claude):
     whole skill tree.
 
 Models behavior:
-  - Only the ` + "`model`" + ` frontmatter line of the seven installed agents changes;
+  - Only the ` + "`model`" + ` frontmatter line of the eight installed agents changes;
     the global config, skills, and every other file are untouched.
   - An agent file that is missing, was edited by hand or by another tool, or
     drifted because the kit changed since install, refuses the update —
