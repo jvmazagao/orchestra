@@ -1090,7 +1090,7 @@ func runInstallClaude(args []string) int {
 	if code != 0 {
 		return code
 	}
-	return claudeInstallCore(kitRoot, globalRoot, *dryRun, sel)
+	return claudeInstallCore(kitRoot, globalRoot, *dryRun, false, sel)
 }
 
 func claudeSetup(kitPath string) (kitRoot, globalRoot string, code int) {
@@ -1112,7 +1112,7 @@ func claudeSetup(kitPath string) (kitRoot, globalRoot string, code int) {
 	return kitRoot, globalRoot, 0
 }
 
-func claudeInstallCore(kitRoot, globalRoot string, dryRun bool, sel *skillselection.Selection) int {
+func claudeInstallCore(kitRoot, globalRoot string, dryRun, menu bool, sel *skillselection.Selection) int {
 	projectDir, _ := os.Getwd()
 	res, err := claudeinstall.Run(claudeinstall.Options{
 		KitRoot:    kitRoot,
@@ -1126,19 +1126,32 @@ func claudeInstallCore(kitRoot, globalRoot string, dryRun bool, sel *skillselect
 		return 1
 	}
 
-	fmt.Println(res.Plan.Describe())
 	if res.DryRun {
+		if menu {
+			claudePreview(res.Plan)
+			printWarnings(res.Plan.Warnings)
+		} else {
+			fmt.Println(res.Plan.Describe())
+		}
 		fmt.Println("dry-run: nothing was written")
 		if !res.Plan.Complete() {
 			fmt.Println("a real run from this exact state would be PARTIAL / INCOMPLETE: the SKIPPED items above would be left untouched (best-effort policy, exit 0 — never reported as complete)")
 		}
 		return 0
 	}
-	for _, path := range res.Written {
-		fmt.Printf("wrote %s\n", path)
-	}
-	for _, path := range res.Backups {
-		fmt.Printf("backup kept at %s\n", path)
+	printCounts(len(res.Written), len(res.Backups), globalRoot)
+	if !menu {
+		printWarnings(res.Plan.Warnings)
+		for _, a := range res.Plan.Agents {
+			if a.Skipped() {
+				fmt.Printf("SKIPPED agent %s: %s\n", a.ID, a.Reason)
+			}
+		}
+		for _, s := range res.Plan.Skills {
+			if s.Selected && s.Skipped() {
+				fmt.Printf("SKIPPED skill %s: %s\n", s.ID, s.Reason)
+			}
+		}
 	}
 	if res.Plan.Complete() {
 		fmt.Println("install complete: Claude Code user-level configuration now serves the kit")
@@ -1302,7 +1315,7 @@ func installOrModels(command, kitPath string, dryRun bool, sel *skillselection.S
 		fmt.Fprintf(os.Stderr, "orchestra %s opencode: %v\n", command, err)
 		return 1
 	}
-	return installOpencodeCore(kitRoot, globalRoot, dryRun, models, sel)
+	return installOpencodeCore(kitRoot, globalRoot, dryRun, false, models, sel)
 }
 
 func opencodeSetup(command, kitPath string) (kitRoot, globalRoot string, code int) {
@@ -1348,7 +1361,7 @@ func modelsOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[stri
 	return 0
 }
 
-func installOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[string]string, sel *skillselection.Selection) int {
+func installOpencodeCore(kitRoot, globalRoot string, dryRun, menu bool, models map[string]string, sel *skillselection.Selection) int {
 	projectDir, _ := os.Getwd()
 	res, err := opencodeinstall.Run(opencodeinstall.Options{
 		KitRoot:    kitRoot,
@@ -1363,22 +1376,23 @@ func installOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[str
 		return 1
 	}
 
-	fmt.Println(res.Plan.Describe())
 	if res.DryRun {
+		if menu {
+			opencodePreview(res.Plan)
+			printWarnings(res.Plan.Warnings)
+		} else {
+			fmt.Println(res.Plan.Describe())
+		}
 		fmt.Println("dry-run: nothing was written")
 		return 0
 	}
-	for _, path := range res.Replaced {
-		fmt.Printf("replaced %s\n", path)
-	}
-	for _, path := range res.Written {
-		fmt.Printf("wrote %s\n", path)
-	}
-	for _, path := range res.AgentBackupPaths {
-		fmt.Printf("backup kept at %s\n", path)
-	}
+	backups := len(res.AgentBackupPaths)
 	if res.BackupPath != "" {
-		fmt.Printf("backup kept at %s\n", res.BackupPath)
+		backups++
+	}
+	printCounts(len(res.Written)+len(res.Replaced), backups, globalRoot)
+	if !menu {
+		printWarnings(res.Plan.Warnings)
 	}
 	fmt.Println("install complete: OpenCode V2 global configuration now serves the kit")
 	return 0

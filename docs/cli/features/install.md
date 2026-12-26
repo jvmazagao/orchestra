@@ -197,7 +197,8 @@ prompted), :1076-1246 (claudeInstallCore); detail guide:
   for, and `--skills` parses a selection without ever opening a
   prompt — the guided menu is the only interactive skills surface.
   `--dry-run` prints the full plan and writes nothing — no prompts at
-  all.
+  all. A real install, for either harness, prints counts of files
+  written and backups kept instead of the plan or each path.
 - Writes the same 7 fixed roles into `~/.claude/agents/<id>.md` and
   the selected starter skills into `~/.claude/skills/<id>/`. Claude
   Code identifies agents by frontmatter name, so preflight scans the
