@@ -117,6 +117,11 @@ make lint                    # go vet ./...
 make test                    # go test ./...
 ```
 
+`scripts/eval_builder_skills.py` is an opt-in eval, outside `make` and
+CI because it runs real Claude Code sessions that cost money: it gives
+the builder role a small Go task with the `go` skill granted and grades
+each run (`python3 scripts/eval_builder_skills.py`).
+
 `make changed` checks the whole module; it does not yet scope checks
 to changed files — scoping it would change the target's contract and
 is left for an explicit, separately approved change. The opt-in

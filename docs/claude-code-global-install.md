@@ -50,10 +50,9 @@ yourself.
   role that references it fails the install loudly. `no-ai-slop` is
   an upstream writing skill that this install
   grants to no one through frontmatter and never preloads: the
-  builder's tools line carries the skill-invocation tool as a
-  coarse availability bound — it can technically invoke any
-  installed skill — and the builder's generated boundaries bound its
-  use behaviorally, the writing skill only for the writing tasks the
+  builder's tools line has no skill-invocation tool — it reads a
+  granted skill's SKILL.md with `Read` — and the builder's generated
+  boundaries bound that behaviorally, the writing skill only for the writing tasks the
   reconciled task spec names. (The OpenCode installer copies the
   same ten skills the same way — there `commit-pr` is granted in
   maestro's skill allowlist,
@@ -150,7 +149,7 @@ The role → agent mapping is fixed in `internal/claudeinstall/install.go`:
 | `roles/maestro.md` | `maestro` | *(omitted — all tools available)* | `context-task`, `commit-pr` |
 | `roles/ranger.md` | `ranger` | `Read, Grep, Glob` | none |
 | `roles/designer.md` | `designer` | `Read, Grep, Glob` | none |
-| `roles/builder.md` | `builder` | `Read, Grep, Glob, Edit, Write, Bash, Skill` | none |
+| `roles/builder.md` | `builder` | `Read, Grep, Glob, Edit, Write, Bash` | none |
 | `roles/scout.md` | `scout` | `Read, Grep, Glob, WebFetch, WebSearch` | none |
 | `roles/validator.md` | `validator` | `Read, Grep, Glob, Bash` | none |
 | `roles/researcher.md` | `researcher` | `Read, Grep, Glob, WebFetch, WebSearch, Write` | `web-research`, `docs-research`, `papers-research` |
@@ -292,8 +291,8 @@ opts in by invoking it by name in a session. `no-ai-slop` is kept
 ungranted the same way — nothing preloads it and no frontmatter
 `skills` field lists it — and that refusal costs the builder
 nothing at runtime, because its use of the skill needs no
-frontmatter at all: the builder's tools line carries the
-skill-invocation tool as a coarse availability bound, and its
+frontmatter at all: the builder reads the granted skill's
+SKILL.md with `Read`, and its
 generated boundaries bound that use behaviorally to the writing
 tasks the task spec names (see the guardrail caveats below).
 
@@ -374,13 +373,10 @@ Code's own. The role body follows verbatim, then:
   guaranteed. Its skills bullet is role-aware: ranger, designer,
   scout, and validator read that they can neither invoke installed
   skills as skills nor were granted any (the files stay readable as
-  plain text); the builder reads its own bullet — its tools line
-  includes the skill-invocation tool and preloads nothing, so no
-  skill is granted by frontmatter, the tool can invoke ANY
-  installed skill, and which skills it may actually use is
-  behavioral: a skill is invoked only as the task spec grants it,
-  the writing skill `no-ai-slop` only for the writing tasks the
-  spec names; maestro reads that its preload is an actual grant and
+  plain text); the builder reads its own bullet — no skill-invocation tool and
+  nothing preloaded; it reads a skill's SKILL.md with `Read` only as
+  the task spec grants it, the writing skill `no-ai-slop` only for the
+  writing tasks the spec names; maestro reads that its preload is an actual grant and
   that installed-but-unpreloaded skills remain invocable from
   maestro — treating those as grant-only is maestro's discipline, not
   a technical restriction; the researcher reads that its three
@@ -510,18 +506,14 @@ claim:
   on, and it does not itself prompt per access, so the workflow's
   approval, destination, and never-overwrite rules stay behavioral,
   with the agent halting and reporting when it cannot ensure them.
-  builder gets read+edit+Bash+Skill (`Read, Grep, Glob, Edit, Write,
-  Bash, Skill`) — its `Bash` backs the role's
-  approval-gated, filesystem-only shell as a coarse availability
-  bound: it neither pins the command, the touched paths, nor the
-  per-call user approval, so it is never a sandbox, and never
-  verification; its `Skill`, the skill-invocation tool, is likewise
-  a coarse availability bound and never a grant — nothing preloads
-  for the builder and the tool can technically invoke any installed
-  skill, so the generated boundaries state that honestly and bound
-  its use behaviorally to the skills the task spec grants, the
-  writing skill `no-ai-slop` only for the writing tasks the spec
-  names; the validator gets
+  builder gets read+edit+Bash (`Read, Grep, Glob, Edit, Write,
+  Bash`) — its `Bash` backs the role's approval-gated,
+  filesystem-only shell as a coarse availability bound: it neither
+  pins the command, the touched paths, nor the per-call user
+  approval, so it is never a sandbox, and never verification; it has
+  no skill-invocation tool, which keeps the installed-skill listing
+  out of its context, and reads a granted skill's SKILL.md with
+  `Read`; the validator gets
   read+Bash (`Read, Grep, Glob, Bash`) with no web, no edit, and no
   skill-invocation tool. Its `Bash` is likewise a coarse availability bound:
   it neither pins the command nor enforces the one-approval list,
@@ -541,7 +533,7 @@ claim:
   override behavior at runtime.
 - **Skills: installed is not the same as granted — for maestro and
   the researcher it is reachability plus actual grants, and for the
-  builder reachability plus behavioral discipline.** Copying
+  builder reading plus behavioral discipline.** Copying
   `react`, `python`, and `go` into `~/.claude/skills` makes them
   *discoverable* by any Claude Code session whose toolset includes the
   skill tool. maestro retains the skill-invocation tool and **can
@@ -549,12 +541,11 @@ claim:
   are actually
   preloaded (granted) to it, so "stack-skill grants come only from the
   reconciled task spec" is maestro's behavioral discipline, not a
-  technical bound this install enforces. The builder carries the
-  skill-invocation tool with nothing preloaded: it can technically
-  invoke any installed skill — reachability stated honestly in its
-  generated file — and its grants stay behavioral the same way
-  maestro's do, the writing skill `no-ai-slop` used only for the
-  writing tasks the reconciled task spec names. The researcher cannot
+  technical bound this install enforces. The builder has no skill
+  tool and nothing preloaded: it reads a granted skill's SKILL.md
+  with `Read`, and its grants stay behavioral the same way maestro's
+  do, the writing skill `no-ai-slop` used only for the writing tasks
+  the reconciled task spec names. The researcher cannot
   invoke installed skills as skills (no skill tool in its allowlist),
   but its three research skills arrive through the documented `skills`
   preload — actual grants for it, per the same mechanism as maestro's

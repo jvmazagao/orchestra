@@ -154,16 +154,6 @@
 //     read or written, the selection state included. context-task
 //     is mandatory and never deselectable, and the three research
 //     skills are one indivisible group — all three or none.
-//   - The builder is the one child whose tools line carries Claude
-//     Code's skill-invocation tool: an availability bound only, never
-//     a grant — no skills field is written for it and nothing is
-//     preloaded. The generated boundaries state the honest
-//     reachability (any installed skill is invocable through that
-//     tool) and bound it behaviorally: the builder invokes a skill
-//     only as maestro's reconciled task spec grants it for the task,
-//     the writing skill no-ai-slop only when that spec calls the task
-//     a writing task and the skill is actually accessible. Every
-//     other child keeps no skill-invocation tool at all.
 //   - No permission mode is ever configured and "bypassPermissions"
 //     is never written. Permission handling follows the session's
 //     existing settings: prompts happen only where those settings
@@ -281,7 +271,7 @@ const (
 const (
 	toolsReadOnly = "Read, Grep, Glob"
 
-	toolsBuilder = "Read, Grep, Glob, Edit, Write, Bash, Skill"
+	toolsBuilder = "Read, Grep, Glob, Edit, Write, Bash"
 
 	toolsScout = "Read, Grep, Glob, WebFetch, WebSearch"
 
@@ -2391,15 +2381,13 @@ func boundariesSection(spec roleSpec) string {
   this file enforces.`, strings.Join(spec.preloadSkills, ", "))
 	} else if spec.id == RoleBuilder {
 
-		skills = `- This frontmatter includes Claude Code's
-  skill-invocation tool and preloads nothing: it carries no skills
-  field, so no skill is granted by frontmatter. The tool can invoke
-  ANY skill installed beside this agent — that reachability is
-  stated, not claimed away — so which skills this agent may
-  actually use is behavioral, not technical: a skill is invoked only
-  as maestro's task spec grants it for the task at hand, and the
-  writing skill no-ai-slop only when that spec calls the task a
-  writing task and the skill is actually accessible to the run.`
+		skills = `- This frontmatter does not include Claude Code's
+  skill-invocation tool and preloads nothing, so no skill is granted by
+  frontmatter. When maestro's task spec grants a skill, read its
+  SKILL.md with Read from the skills directory beside this agent
+  (../skills/<id>/SKILL.md). Read no skill the spec does not grant, and
+  the writing skill no-ai-slop only when the spec calls the task a
+  writing task.`
 	} else if len(spec.preloadSkills) > 0 {
 		// Only the researcher reaches this branch: a bounded tools
 		// line without the skill-invocation tool AND a preload. The

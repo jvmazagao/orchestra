@@ -414,15 +414,15 @@ func TestInstallHappyPath(t *testing.T) {
 			t.Errorf("%s frontmatter leaked Bash; the widened tier map grants no shell to ranger/designer:\n%s", id, front)
 		}
 		if strings.Contains(front, "Skill") {
-			t.Errorf("%s frontmatter leaked the skill-invocation tool; among the children it belongs to the builder alone:\n%s", id, front)
+			t.Errorf("%s frontmatter leaked the skill-invocation tool; among the children no child carries it:\n%s", id, front)
 		}
 		if !orderedIn(front, "name", "description", "tools", "model") {
 			t.Errorf("%s frontmatter keys are out of order", id)
 		}
 	}
 	builder := frontOf(RoleBuilder)
-	if !strings.Contains(builder, "tools: Read, Grep, Glob, Edit, Write, Bash, Skill") {
-		t.Errorf("builder tools line missing the read+edit+Bash+Skill allowlist:\n%s", builder)
+	if !strings.Contains(builder, "tools: Read, Grep, Glob, Edit, Write, Bash\n") {
+		t.Errorf("builder tools line missing the read+edit+Bash allowlist:\n%s", builder)
 	}
 	if !orderedIn(builder, "name", "description", "tools", "model") {
 		t.Error("builder frontmatter keys are out of order")
@@ -436,7 +436,7 @@ func TestInstallHappyPath(t *testing.T) {
 		t.Errorf("scout tools line leaked the researcher's Write:\n%s", scout)
 	}
 	if strings.Contains(scout, "Skill") {
-		t.Errorf("scout tools line leaked the skill-invocation tool; among the children it belongs to the builder alone:\n%s", scout)
+		t.Errorf("scout tools line leaked the skill-invocation tool; among the children no child carries it:\n%s", scout)
 	}
 	if !orderedIn(scout, "name", "description", "tools", "model") {
 		t.Errorf("scout frontmatter keys are out of order:\n%s", scout)
@@ -458,7 +458,7 @@ func TestInstallHappyPath(t *testing.T) {
 		t.Errorf("validator tools line leaks Write, Edit, or web:\n%s", validator)
 	}
 	if strings.Contains(validator, "Skill") {
-		t.Errorf("validator tools line leaked the skill-invocation tool; among the children it belongs to the builder alone:\n%s", validator)
+		t.Errorf("validator tools line leaked the skill-invocation tool; among the children no child carries it:\n%s", validator)
 	}
 	if !orderedIn(validator, "name", "description", "tools", "model") {
 		t.Errorf("validator frontmatter keys are out of order:\n%s", validator)
@@ -549,15 +549,10 @@ func TestInstallHappyPath(t *testing.T) {
 		t.Errorf("builder missing its filesystem-shell and validation note:\n%s", builderBody)
 	}
 
-	if !strings.Contains(builderBody, "skill-invocation tool and preloads nothing") ||
-		!strings.Contains(builderBody, "The tool can invoke") ||
-		!strings.Contains(builderBody, "ANY skill installed beside this agent") ||
-		!strings.Contains(builderBody, "grants it for the task at hand") ||
-		!strings.Contains(builderBody, "no-ai-slop only when that spec calls the task") {
-		t.Errorf("builder missing its honest skill-tool reachability bullet:\n%s", builderBody)
-	}
-	if strings.Contains(builderBody, "neither granted nor invocable as skills") {
-		t.Errorf("builder carries the generic no-preload children bullet; its tools line includes the skill-invocation tool:\n%s", builderBody)
+	if !strings.Contains(builderBody, "does not include Claude Code's") ||
+		!strings.Contains(builderBody, "(../skills/<id>/SKILL.md)") ||
+		!strings.Contains(builderBody, "Read no skill the spec does not grant") {
+		t.Errorf("builder missing its read-the-granted-skill bullet:\n%s", builderBody)
 	}
 	for _, id := range []string{RoleRanger, RoleDesigner} {
 		body := bodyOf(id)
