@@ -154,7 +154,7 @@ func interactiveInstallClaude(ui *terminalui.UI) int {
 		return menuAbort(err)
 	}
 	return planConfirmApply(uiConfirm(ui), func(dryRun bool) int {
-		return claudeInstallCore(kitRoot, globalRoot, dryRun, sel)
+		return claudeInstallCore(kitRoot, globalRoot, dryRun, true, sel)
 	})
 }
 
@@ -178,7 +178,7 @@ func interactiveInstallOpencode(ui *terminalui.UI) int {
 	}
 	ui.Print(modelsReview(opencodeinstall.FixedRoleIDs(), inspected.Preserved, models))
 	return opencodeModelsFlow(uiConfirm(ui), models, func(dryRun bool, m map[string]string) int {
-		return installOpencodeCore(kitRoot, globalRoot, dryRun, m, sel)
+		return installOpencodeCore(kitRoot, globalRoot, dryRun, true, m, sel)
 	})
 }
 

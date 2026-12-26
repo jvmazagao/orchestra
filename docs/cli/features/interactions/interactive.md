@@ -66,9 +66,11 @@ version. The library behind the prompts is Charm Huh v2
 Every writing flow crosses the same seam
 ([`interactive.go`](../../../../cmd/agentsync/interactive.go):109-128):
 
-1. **Preview.** The backend's own dry-run pass prints its **real**
-   plan — the same plan the direct command's `--dry-run` prints —
-   and writes nothing.
+1. **Preview.** The backend's own dry-run pass writes nothing. The
+   install flows print only a count of agents and skills, any
+   skipped item and the warnings; the models flow prints its
+   changes. The full install plan is the direct command's
+   `--dry-run`.
 2. **Confirm.** A huh `Apply these changes?` confirm (Apply /
    Cancel). A decline is a clean exit 0.
 3. **Apply.** Only an accepted confirm runs the real pass — and
