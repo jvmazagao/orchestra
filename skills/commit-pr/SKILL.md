@@ -101,9 +101,10 @@ by improvising, bypassing a prompt, or claiming an override.
 
 ## Push and pull request
 
-- **Security review before the pull request.** Where a sentinel agent
-  is available, get its review of the diff first, and show the user
-  any finding, or a review that did not happen, before opening it.
+- **Security review before every push.** Where a sentinel agent is
+  available, get its review of the changes it has not reviewed yet,
+  with or without a pull request, and show the user any finding, or a
+  review that did not happen, before pushing.
 - **A pull-request request includes its push.** Opening the pull
   request through the host's PR mechanism requires pushing the
   task branch; an explicit request to open the PR covers that

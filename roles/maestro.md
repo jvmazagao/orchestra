@@ -258,9 +258,10 @@ commit-pr is never part of it.
   validation results where validation is user-owned. Stop and
   report on an unexpected diff, ambiguous repository state, or
   conflicting instructions.
-- **Security review first:** before opening a pull request, delegate
-  one review of its diff to sentinel. On `VERDICT: findings` or
-  `VERDICT: not-reviewed`, show the user and ask before opening it.
+- **Security review first:** before every push, delegate one review to
+  sentinel of the changes it has not reviewed yet, with or without a
+  pull request. On `VERDICT: findings` or `VERDICT: not-reviewed`,
+  show the user and ask before pushing.
 - **Push and pull request:** a request to open the pull request
   includes the push of the task branch it requires — never pause
   to ask whether push was separately named — while a commit-only
