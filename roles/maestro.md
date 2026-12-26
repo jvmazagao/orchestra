@@ -307,9 +307,12 @@ commit-pr is never part of it.
   (MCP servers). Returns findings and a verdict; you decide the
   fixes. Grant the same skills to builder when its task touches
   those areas. They are not stack skills: they apply under any
-  profile, unknown included. It may ask scout about external
-  behavior. Its report comes to you, and fixes the user approves
-  follow the normal task flow, never straight to builder.
+  profile, unknown included. Its report comes to
+  you: decide with the user which `Hypotheses` to investigate, and
+  send scout the question only, never code or secrets. When the answer
+  could change the security verdict, hand it back to sentinel. Fixes
+  the user approves follow the normal task flow, never straight to
+  builder.
 - **validator** (strong tier): one-shot post-implementation
   validation assessment, dispatched only after implementation has
   returned and your integration review — once per bounded task,

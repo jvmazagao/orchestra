@@ -835,9 +835,6 @@ func TestAgentMarkdownFrontmatterOrderAndFields(t *testing.T) {
 				{"subagent", RoleSentinel, permAllow},
 			}
 		}
-		if spec.id == RoleSentinel {
-			wantSubagent = append(wantSubagent, [3]string{"subagent", RoleScout, permAllow})
-		}
 		if got := entriesForAction(perms, "subagent"); !equalTriples(got, wantSubagent) {
 			t.Errorf("role %s: subagent entries = %v, want %v", spec.id, got, wantSubagent)
 		}

@@ -282,8 +282,6 @@ const (
 	toolsResearcher = "Read, Grep, Glob, WebFetch, WebSearch, Write"
 
 	toolsValidator = "Read, Grep, Glob, Bash"
-
-	toolsSentinel = "Read, Grep, Glob, Agent"
 )
 
 const (
@@ -328,7 +326,7 @@ var fixedRoles = []roleSpec{
 		preloadSkills:     []string{SkillWebResearch, SkillDocsResearch, SkillPapersResearch},
 	},
 	{id: RoleValidator, tools: toolsValidator},
-	{id: RoleSentinel, tools: toolsSentinel},
+	{id: RoleSentinel, tools: toolsReadOnly},
 }
 
 var starterSkills = []string{SkillContextTask, SkillCommitPR, SkillReact, SkillPython, SkillGo, SkillWebResearch, SkillDocsResearch, SkillPapersResearch, SkillProjectDocs, SkillNoAISlop, SkillSecurityAPI, SkillSecurityWeb, SkillSecurityMCP}
@@ -2390,10 +2388,7 @@ func boundariesSection(spec roleSpec) string {
 		skills = `- This frontmatter does not include Claude Code's
   skill-invocation tool and preloads nothing. Read each security
   skill maestro grants with Read from the skills directory beside this
-  agent (../skills/<id>/SKILL.md).
-- The Agent tool can start ANY agent: Claude Code ignores a type list
-  in a subagent. Delegating to scout alone is behavioral, not
-  technical.`
+  agent (../skills/<id>/SKILL.md).`
 	} else if spec.id == RoleBuilder {
 
 		skills = `- This frontmatter does not include Claude Code's
