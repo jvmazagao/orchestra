@@ -152,7 +152,7 @@ The role → agent mapping is fixed in `internal/claudeinstall/install.go`:
 | `roles/builder.md` | `builder` | `Read, Grep, Glob, Edit, Write, Bash` | none |
 | `roles/scout.md` | `scout` | `Read, Grep, Glob, WebFetch, WebSearch` | none |
 | `roles/validator.md` | `validator` | `Read, Grep, Glob, Bash` | none |
-| `roles/sentinel.md` | `sentinel` | `Read, Grep, Glob` | none |
+| `roles/sentinel.md` | `sentinel` | `Read, Grep, Glob, Agent` | none |
 | `roles/researcher.md` | `researcher` | `Read, Grep, Glob, WebFetch, WebSearch, Write` | `web-research`, `docs-research`, `papers-research` |
 
 Per Claude Code's documented frontmatter semantics, the `tools` line

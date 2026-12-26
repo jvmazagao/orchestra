@@ -269,6 +269,8 @@ func permissionsFor(spec roleSpec) []permRule {
 	subagentRule := permRule{key: "subagent", value: permDeny}
 	if maestro {
 		subagentRule = permRule{key: "subagent", value: allowlistRules([]string{RoleRanger, RoleDesigner, RoleBuilder, RoleScout, RoleValidator, RoleSentinel})}
+	} else if spec.id == RoleSentinel {
+		subagentRule = permRule{key: "subagent", value: allowlistRules([]string{RoleScout})}
 	}
 
 	question := permDeny
