@@ -51,6 +51,7 @@ bundle](interactions/index.md).
 | `orchestra plugin install opencode-subagent-sidebar --global [--kit path] [--dry-run]` | Implemented | [plugin.md](plugin.md) |
 | `orchestra uninstall opencode --global [--dry-run]` · `orchestra uninstall claude --global [--dry-run]` · `orchestra uninstall cli [--dry-run]` | Implemented | [uninstall.md](uninstall.md) |
 | `orchestra update` | Implemented | [update.md](update.md) |
+| `orchestra evaluate [--project name] [--since date] [--max-over percent]` | Implemented | [evaluate.md](evaluate.md) |
 | `orchestra interactive` · bare `orchestra` (the same menu) | Implemented | [interactive.md](interactions/interactive.md) |
 | `orchestra version` · `orchestra help` / `-h` / `--help` | Implemented | [help-version.md](help-version.md) |
 

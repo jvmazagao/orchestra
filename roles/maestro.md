@@ -172,6 +172,10 @@ ranger's discovery; it supplements it.
      applicable repository coding policies discovery surfaced — so
      builder obeys them before implementation and validator receives
      them as the known restrictions and policies.
+   - Keep each spec small, since builder's cost climbs steeply as its
+     context grows: split large work into slices with disjoint
+     ownership, and pass the file:line spots ranger found so builder
+     does not explore again.
    - Builder works only within that ownership. Expect builder to stop
      and report if ownership is unclear, the code contradicts the
      assigned profile, the spec combines an unknown profile with a
@@ -363,7 +367,9 @@ commit-pr is never part of it.
   redispatch of any role for an answer already held.
 - **One builder for related edits.** When related edits resolve to
   one disjoint exact ownership, dispatch a single builder for the
-  whole group rather than one builder per one-line issue.
+  whole group rather than one builder per one-line issue. A group too
+  large for one short run is split into slices with disjoint
+  ownership.
 - **Code and state first, docs after.** Dispatch implementation
   (code and state changes) before documentation, and dispatch
   documentation only once that implementation has landed.
