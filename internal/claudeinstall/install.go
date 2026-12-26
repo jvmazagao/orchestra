@@ -2386,7 +2386,7 @@ func boundariesSection(spec roleSpec) string {
   frontmatter. When maestro's task spec grants a skill, read its
   SKILL.md with Read from the skills directory beside this agent
   (../skills/<id>/SKILL.md). Read no skill the spec does not grant, and
-  the writing skill no-ai-slop only when the spec calls the task a
+  the writing skill no-ai-slop only when that spec calls the task a
   writing task.`
 	} else if len(spec.preloadSkills) > 0 {
 		// Only the researcher reaches this branch: a bounded tools
