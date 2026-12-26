@@ -50,7 +50,8 @@ version. The library behind the prompts is Charm Huh v2
   over half-working rendering
   ([`internal/terminalui/ui.go`](../../../../internal/terminalui/ui.go):77-92).
 - **The menu.** Exactly the flows that have an interactive form:
-  **install, models, uninstall, update, exit**. `validate` and
+  **install, models, uninstall, update, evaluate, exit** ([evaluate](../evaluate.md)
+  only reads and reports). `validate` and
   `plugin` have none — their non-interactive commands are the
   documented way to run them (:94-112).
 - **Same handlers, no subprocess.** Every flow runs the same Go

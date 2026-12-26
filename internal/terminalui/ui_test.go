@@ -60,8 +60,8 @@ func TestSelectMenuDelegatesToRunner(t *testing.T) {
 	// The first-option contract the real form's highlighted default
 	// carries: install leads the menu, exit closes it.
 	pairs := menuOptions()
-	if len(pairs) != 5 {
-		t.Fatalf("the menu carries exactly its five choices, got %d", len(pairs))
+	if len(pairs) != 6 {
+		t.Fatalf("the menu carries exactly its six choices, got %d", len(pairs))
 	}
 	if pairs[0].Value != MenuInstall || !strings.Contains(pairs[0].Label, "install") {
 		t.Errorf("install must be the menu's first — the highlighted — option, got %+v", pairs[0])

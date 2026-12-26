@@ -2875,6 +2875,16 @@ func quotedList(values []string) string {
 	return strings.Join(quoted, ", ")
 }
 
+const reportLengthSection = `
+## Report length
+
+- Return only what the caller needs to act, plus every field this role
+  requires in its report.
+- No preamble, no restating the task, no narration of your steps.
+- Cite file:line instead of pasting file contents. Quote command output
+  only where it is the evidence, and only the lines that matter.
+`
+
 func agentMarkdown(role *roleDoc, spec roleSpec, model string) (string, error) {
 	front := &yaml.Node{Kind: yaml.MappingNode}
 	appendPair(front, "name", strScalar(role.ID))
@@ -2899,7 +2909,7 @@ func agentMarkdown(role *roleDoc, spec roleSpec, model string) (string, error) {
 	}
 
 	body := normalizeBody(role.Body)
-	out := "---\n" + buf.String() + "---\n\n" + body + boundariesSection(spec)
+	out := "---\n" + buf.String() + "---\n\n" + body + reportLengthSection + boundariesSection(spec)
 	switch spec.id {
 	case RoleMaestro:
 		out += maestroValidationNote

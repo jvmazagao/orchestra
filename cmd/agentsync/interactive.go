@@ -42,6 +42,8 @@ func runInteractive(args []string) int {
 			code = interactiveUninstall(ui)
 		case terminalui.MenuUpdate:
 			code = interactiveUpdate(ui)
+		case terminalui.MenuEvaluate:
+			code = interactiveEvaluate(ui)
 		case terminalui.MenuExit, "":
 			return 0
 		default:

@@ -88,9 +88,15 @@ Usage:
   orchestra models opencode --global [--kit path] [--dry-run]
   orchestra plugin install opencode-subagent-sidebar --global [--kit path] [--dry-run]
   orchestra update [--verbose]
+  orchestra evaluate [--project name] [--since YYYY-MM-DD] [--max-over percent]
   orchestra version
 
 Commands:
+  evaluate            estimate Claude Code cost per agent from the local
+                      transcripts under ~/.claude/projects (read-only, API
+                      list prices) and check builder's share of requests over
+                      100k; exit 0 pass, 1 fail or error, 2 nothing to judge
+                      or usage error
   validate            validate the kit's schemas and cross-references
   install opencode    install the kit's fixed roles and starter skills into
                       OpenCode V2 global configuration only (never project
@@ -688,6 +694,8 @@ override is honored.
 func main() {
 	args := commandArgs(os.Args[1:])
 	switch args[0] {
+	case "evaluate":
+		os.Exit(runEvaluate(args[1:]))
 	case "validate":
 		os.Exit(runValidate(args[1:]))
 	case "install":
@@ -711,7 +719,7 @@ func main() {
 	case "help", "-h", "--help":
 		fmt.Print(usageText)
 	default:
-		fmt.Fprintf(os.Stderr, "orchestra: unknown command %q; supported commands are: validate, install, interactive, models, plugin, uninstall, update, version\n\n", args[0])
+		fmt.Fprintf(os.Stderr, "orchestra: unknown command %q; supported commands are: validate, install, interactive, models, plugin, uninstall, update, evaluate, version\n\n", args[0])
 		fmt.Fprint(os.Stderr, usageText)
 		os.Exit(2)
 	}

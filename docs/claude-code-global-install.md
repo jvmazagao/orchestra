@@ -253,8 +253,9 @@ request names, never a later task, session, or subagent call. The
 operator-facing runbook (em português) is
 [commit-pr-runbook.md](commit-pr-runbook.md).
 
-The role bodies are preserved verbatim; two generated additions follow
-each body (see "What gets written"): a fixed "Availability
+The role bodies are preserved verbatim; generated additions follow
+each body (see "What gets written"): a fixed "Report length" section
+and "Availability
 boundaries" note on every agent, and a harness-specific note on
 exactly five agents — maestro, scout, the researcher, the builder,
 and the validator (see
