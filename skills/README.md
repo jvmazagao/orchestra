@@ -111,13 +111,23 @@ own allowlist; under Claude every role, the builder included —
 no frontmatter grant exists there, and the builder's use runs
 through its skill-invocation tool alone.
 
+**security-api**, **security-web**, **security-mcp**
+(`skills/security-*/SKILL.md`): security checks for endpoints, browser
+code, and MCP servers. maestro grants the ones a task touches to the
+builder, and to the `sentinel` role for its read-only review before a
+pull request. They are not stack skills, so they apply under any
+profile. A saved skill selection from an earlier install does not
+include them: reinstall with `--skills all` or pick them in the menu.
+`python3 scripts/eval_sentinel.py` is the opt-in eval (it costs
+money).
+
 ## Adding more skills
 
-This kit ships the ten starter skills above. Additional skills may be added to `skills/<name>/SKILL.md` following this same schema and structure.
+This kit ships the thirteen starter skills above. Additional skills may be added to `skills/<name>/SKILL.md` following this same schema and structure.
 
 ## Role workflow this skill feeds (implemented role content, not a runtime mechanism)
 
-Seven roles now exist in `roles/`, together consuming these skills as an
+Eight roles now exist in `roles/`, together consuming these skills as an
 authored (not runtime-enforced) workflow: **maestro** assembles the brief
 above and, after discovery, any planning, and any optional research,
 reconciles exact file ownership, a per-task stack profile — React/frontend,
@@ -208,7 +218,7 @@ each role's frontmatter only — it does not sequence roles, hand off a
 task between them, or select and attach a skill. See [Composition
 model](../docs/design/composition-model.md)
 §§1–2 and [Decisions](../docs/design/decisions.md) for the fuller,
-cross-referenced detail. Separately, the ten starter skills here
+cross-referenced detail. Separately, the thirteen starter skills here
 (`context-task`, `commit-pr`, `web-research`, `docs-research`,
 `papers-research`, `react`, `python`, `go`, `project-docs`,
 `no-ai-slop`) are also
@@ -222,7 +232,7 @@ to the maestro alone, in maestro's skill allowlist, and `no-ai-slop` is
 granted to the builder alone, in the builder's skill allowlist for
 the writing tasks a task spec names. The Claude Code installer
 ([docs/claude-code-global-install.md](../docs/claude-code-global-install.md))
-copies the same ten skills, `project-docs` included — there
+copies the same thirteen skills, `project-docs` included — there
 `commit-pr` is preloaded for
 the maestro alone through the documented `skills` field, while `project-docs`
 and `no-ai-slop` arrive without any role grant or preload — and the

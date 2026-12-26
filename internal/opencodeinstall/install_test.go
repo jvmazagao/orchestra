@@ -65,6 +65,7 @@ var fixtureRoles = []struct {
 	{RoleResearcher, "strong", "[read, search, web, shell]"},
 	{RoleScout, "strong", "[read, search, web, shell]"},
 	{RoleValidator, "strong", "[read, search, shell]"},
+	{RoleSentinel, "strong", "[read, search]"},
 }
 
 var fixtureSkills = starterSkills
@@ -651,8 +652,9 @@ func TestExistingHandwrittenAgentsAllReplacedWithExactBackups(t *testing.T) {
 		RoleResearcher: 0o664,
 		RoleScout:      0o666,
 		RoleValidator:  0o646,
+		RoleSentinel:   0o644,
 	}
-	handwritten := []string{RoleMaestro, RoleRanger, RoleDesigner, RoleBuilder, RoleResearcher, RoleScout, RoleValidator}
+	handwritten := []string{RoleMaestro, RoleRanger, RoleDesigner, RoleBuilder, RoleResearcher, RoleScout, RoleValidator, RoleSentinel}
 	for _, id := range handwritten {
 		writeFileT(t, filepath.Join(global, "agents", id+".md"), oldAgentFile(id), modes[id])
 	}
@@ -1722,6 +1724,7 @@ func TestRollbackRestoresAllReplacedAgentsOnLaterFailure(t *testing.T) {
 		RoleResearcher: 0o664,
 		RoleScout:      0o666,
 		RoleValidator:  0o646,
+		RoleSentinel:   0o644,
 	}
 	for _, spec := range fixedRoles {
 		content := oldAgentFile(spec.id)
@@ -1736,8 +1739,8 @@ func TestRollbackRestoresAllReplacedAgentsOnLaterFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("injected skill failure: want error")
 	}
-	if !strings.Contains(err.Error(), "rolled back") || !strings.Contains(err.Error(), "7 replaced global agent files") {
-		t.Errorf("error does not summarize the seven restores: %v", err)
+	if !strings.Contains(err.Error(), "rolled back") || !strings.Contains(err.Error(), "8 replaced global agent files") {
+		t.Errorf("error does not summarize the eight restores: %v", err)
 	}
 	for _, spec := range fixedRoles {
 		path := filepath.Join(global, "agents", spec.id+".md")
@@ -2019,6 +2022,9 @@ func TestBuilderMayReferenceGrantedSkills(t *testing.T) {
 		{"skill", SkillPython, permAllow},
 		{"skill", SkillGo, permAllow},
 		{"skill", SkillNoAISlop, permAllow},
+		{"skill", SkillSecurityAPI, permAllow},
+		{"skill", SkillSecurityWeb, permAllow},
+		{"skill", SkillSecurityMCP, permAllow},
 	}) {
 		t.Errorf("builder skill rules = %v, want react, python, go, and no-ai-slop granted after the base deny", got)
 	}
@@ -2415,6 +2421,9 @@ func TestNoAISlopCopiedGrantedOnlyToBuilder(t *testing.T) {
 		{"skill", SkillPython, permAllow},
 		{"skill", SkillGo, permAllow},
 		{"skill", SkillNoAISlop, permAllow},
+		{"skill", SkillSecurityAPI, permAllow},
+		{"skill", SkillSecurityWeb, permAllow},
+		{"skill", SkillSecurityMCP, permAllow},
 	}) {
 		t.Errorf("builder skill rules = %v, want react, python, go, and no-ai-slop granted after the base deny", got)
 	}

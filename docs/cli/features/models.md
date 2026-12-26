@@ -3,7 +3,7 @@ type: Reference
 title: models — the orchestra models command
 description: >-
   The orchestra models command: how it changes only the model
-  frontmatter line of the seven installed OpenCode agents, its
+  frontmatter line of the eight installed OpenCode agents, its
   byte-exact recognition and refusal rules, its recomposition under
   the saved starter-skill selection, and its exit codes.
 tags: [orchestra, cli, models, opencode]
@@ -13,7 +13,7 @@ tags: [orchestra, cli, models, opencode]
 
 `orchestra models opencode --global [--kit path] [--dry-run]`
 
-Changes **only the `model` frontmatter line** of the seven installed
+Changes **only the `model` frontmatter line** of the eight installed
 OpenCode agents — the global config, skills, and every other file are
 untouched. `--global` is required; `opencode` is the only target
 (there is no `models claude`, and no Claude Code model selection is
@@ -22,7 +22,7 @@ included: Claude installs are non-interactive with
 
 ## Contract
 
-- **Prompts all seven fixed agents, every run.** A deliberate
+- **Prompts all eight fixed agents, every run.** A deliberate
   model-only UX: since the only thing this command changes is the
   model line, every agent gets an explicit new choice. Prompts happen
   even under `--dry-run` — a full interactive preview that writes
@@ -41,7 +41,7 @@ included: Claude installs are non-interactive with
   by rerunning [install](install.md) with one.
   ([`internal/opencodeinstall/update.go`](../../../internal/opencodeinstall/update.go):79-84,
   :114-121)
-- **Byte-exact recognition.** Each of the seven
+- **Byte-exact recognition.** Each of the eight
   `<root>/agents/<id>.md` files must still be exactly what this
   installer composed from the kit under the file's own model. An
   agent that is missing (run `install opencode` first), was edited
@@ -51,7 +51,7 @@ included: Claude installs are non-interactive with
   directory is likewise refused.
 - **The install manifest is refreshed.** Because the run has
   proven every agent file byte-identical to what this kit
-  composes, it records all seven agents' final bytes in
+  composes, it records all eight agents' final bytes in
   `<root>/.orchestra/install-manifest.json` — seeding an absent
   manifest whole, moving a changed agent's record to its new hash
   in the same run that writes the file, and refusing to overwrite
@@ -65,10 +65,10 @@ included: Claude installs are non-interactive with
 
 ## In the interactive menu
 
-The direct command above is unchanged: plain prompts, all seven
+The direct command above is unchanged: plain prompts, all eight
 agents, every run. The `models` flow of `orchestra interactive`
 collects the same kind of map through huh prompts instead: it asks
-**which** agents' models change (a multiselect over the seven),
+**which** agents' models change (a multiselect over the eight),
 offers each chosen agent the listed catalog with a keep-current
 option first, and merges every unchosen agent's own file model into
 the map — so a partial selection means "the rest keep their
@@ -100,7 +100,7 @@ refresh live in the same file.
 From a terminal:
 
 ```sh
-orchestra models opencode --global --dry-run   # answer seven prompts, review the preview
+orchestra models opencode --global --dry-run   # answer eight prompts, review the preview
 orchestra models opencode --global             # answer again, apply
 ```
 

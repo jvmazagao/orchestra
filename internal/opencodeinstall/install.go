@@ -160,7 +160,7 @@ func (e *RefusedError) Error() string {
 // valid choice in opts.Models, and an existing file that cannot be
 // safely read, or without a valid model line, refuses the run rather
 // than silently overwriting an existing agent's model. An existing
-// global agents/<id>.md for any of the seven fixed roles may be
+// global agents/<id>.md for any of the eight fixed roles may be
 // replaced: a byte-identical file is a true no-op, and a different
 // regular file is rewritten after a
 // unique backup of its original bytes and mode — the researcher
@@ -352,7 +352,7 @@ type InstalledModels struct {
 	Missing []string
 }
 
-// InspectInstalledModels safely classifies, read-only, the seven fixed
+// InspectInstalledModels safely classifies, read-only, the eight fixed
 // roles' existing global agent files for an install run, so a caller
 // can prompt for exactly the new agents before anything is written.
 // It is the same fail-closed inspection Run performs: the global root

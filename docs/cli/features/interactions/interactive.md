@@ -129,7 +129,7 @@ an apply confirm is the same clean exit.
   - *Claude:* the starter-skills question, then plan → confirm →
     apply — no model prompts at all; every generated agent carries
     `model: inherit` (:190-212).
-- **models** — requires all seven agents installed (an agent with
+- **models** — requires all eight agents installed (an agent with
   no installed model fails closed, pointing at `install` first,
   :321-326). A multiselect asks which agents' models change;
   every unchosen agent keeps the model in its own file — including

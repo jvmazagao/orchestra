@@ -136,6 +136,9 @@ shell. Where the harness permits it at all:
   stack guidance, not this skill — a writing task under an unknown
   profile may still use it when the spec grants it.
 <!-- orchestra:end -->
+- The security skills (security-api, security-web, security-mcp) are
+  not stack skills: when the task spec grants one, read and apply it
+  under any profile, unknown included.
 - If a granted skill's preconditions are unmet (missing dependency,
   wrong version, missing files): **stop and report to maestro.**
 - A skill's guidance governs its own scope; it does not widen your

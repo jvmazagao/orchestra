@@ -258,6 +258,10 @@ commit-pr is never part of it.
   validation results where validation is user-owned. Stop and
   report on an unexpected diff, ambiguous repository state, or
   conflicting instructions.
+- **Security review first:** before every push, delegate one review to
+  sentinel of the changes it has not reviewed yet, with or without a
+  pull request. On `VERDICT: findings` or `VERDICT: not-reviewed`,
+  show the user and ask before pushing.
 - **Push and pull request:** a request to open the pull request
   includes the push of the task branch it requires — never pause
   to ask whether push was separately named — while a commit-only
@@ -297,6 +301,19 @@ commit-pr is never part of it.
   requires explicit user approval first. Returns cited findings
   (file:line, URI/page) plus remaining uncertainty to you; decides
   nothing, owns nothing.
+- **sentinel** (strong tier): read-only security review of a change
+  before a pull request. Hand it the diff against the base branch,
+  the changed files, and the security skills that fit: security-api
+  (endpoints, services), security-web (browser code), security-mcp
+  (MCP servers). Returns findings and a verdict; you decide the
+  fixes. Grant the same skills to builder when its task touches
+  those areas. They are not stack skills: they apply under any
+  profile, unknown included. Its report comes to
+  you: decide with the user which `Hypotheses` to investigate, and
+  send scout the question only, never code or secrets. When the answer
+  could change the security verdict, hand it back to sentinel. Fixes
+  the user approves follow the normal task flow, never straight to
+  builder.
 - **validator** (strong tier): one-shot post-implementation
   validation assessment, dispatched only after implementation has
   returned and your integration review — once per bounded task,

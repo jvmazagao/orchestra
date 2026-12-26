@@ -127,7 +127,7 @@ func TestModelsReviewRendersEveryState(t *testing.T) {
 func TestUnchosenPreservesIDsOrder(t *testing.T) {
 	ids := opencodeinstall.FixedRoleIDs()
 	got := unchosen(ids, []string{ids[1], ids[4]})
-	want := []string{ids[0], ids[2], ids[3], ids[5], ids[6]}
+	want := []string{ids[0], ids[2], ids[3], ids[5], ids[6], ids[7]}
 	if len(got) != len(want) {
 		t.Fatalf("unchosen = %v, want %v", got, want)
 	}

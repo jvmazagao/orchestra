@@ -9,8 +9,8 @@
 //
 //   - The kit is re-validated (agentkit/internal/kit) before anything
 //     else; an invalid kit installs nothing. The installer composes a
-//     FIXED mapping: seven roles (maestro, ranger, designer, builder,
-//     scout, researcher, validator) and ten starter skills
+//     FIXED mapping: eight roles (maestro, ranger, designer, builder,
+//     scout, researcher, validator, sentinel) and thirteen starter skills
 //     (context-task, commit-pr, react, python, go, web-research,
 //     docs-research, papers-research, project-docs, no-ai-slop). A
 //     role that references a skill outside its mapped set fails the
@@ -22,7 +22,7 @@
 //     effort, do not fail"): a safe, cleanly identified collision is
 //     backed up and replaced; an unsafe or ambiguous one is skipped
 //     and left untouched, with the reason reported per item. The run
-//     reports complete only when all seven agents and all ten skills
+//     reports complete only when all eight agents and all thirteen skills
 //     were written and verified; otherwise it reports PARTIAL /
 //     INCOMPLETE with the installed and skipped lists — and still
 //     exits 0, per that same user choice.
@@ -37,7 +37,7 @@
 //     written, leaving exactly one definition of the name. An entry
 //     whose identity cannot be determined safely (unreadable,
 //     malformed, nameless, or a symlink) skips EVERY agent: which of
-//     the seven names such an entry defines is unknowable without
+//     the eight names such an entry defines is unknowable without
 //     following or reading it, so no agent name is claimed while any
 //     identity is unknown. A mapped name defined at multiple paths is
 //     an ambiguous identity, and only that agent is skipped. Skills
@@ -248,6 +248,7 @@ const (
 	RoleScout      = "scout"
 	RoleResearcher = "researcher"
 	RoleValidator  = "validator"
+	RoleSentinel   = "sentinel"
 )
 
 const (
@@ -261,6 +262,9 @@ const (
 	SkillPapersResearch = "papers-research"
 	SkillProjectDocs    = "project-docs"
 	SkillNoAISlop       = "no-ai-slop"
+	SkillSecurityAPI    = "security-api"
+	SkillSecurityWeb    = "security-web"
+	SkillSecurityMCP    = "security-mcp"
 )
 
 // Claude Code tool allowlists emitted in the children's frontmatter
@@ -322,9 +326,10 @@ var fixedRoles = []roleSpec{
 		preloadSkills:     []string{SkillWebResearch, SkillDocsResearch, SkillPapersResearch},
 	},
 	{id: RoleValidator, tools: toolsValidator},
+	{id: RoleSentinel, tools: toolsReadOnly},
 }
 
-var starterSkills = []string{SkillContextTask, SkillCommitPR, SkillReact, SkillPython, SkillGo, SkillWebResearch, SkillDocsResearch, SkillPapersResearch, SkillProjectDocs, SkillNoAISlop}
+var starterSkills = []string{SkillContextTask, SkillCommitPR, SkillReact, SkillPython, SkillGo, SkillWebResearch, SkillDocsResearch, SkillPapersResearch, SkillProjectDocs, SkillNoAISlop, SkillSecurityAPI, SkillSecurityWeb, SkillSecurityMCP}
 
 func GlobalRoot(home string) (string, error) {
 	if home == "" {
@@ -427,7 +432,7 @@ type Plan struct {
 // Complete reports whether the plan installs every fixed agent and
 // every SELECTED starter skill with nothing skipped. A real Run that
 // returns without error and a Complete plan wrote and verified all
-// seven agents and every selected skill; anything else is explicitly
+// eight agents and every selected skill; anything else is explicitly
 // PARTIAL / INCOMPLETE. A skill the selection excludes is never an
 // incompleteness: it was never going to be written, and an existing
 // directory it leaves behind is kept but not enabled, reported per
@@ -822,7 +827,7 @@ func skipAllSkills(skills []*SkillPlan, reason string) {
 // definition safe to back up and replace. Any problem (an unreadable,
 // malformed, nameless, or symlinked entry, or an unscannable path)
 // leaves that entry's identity unknowable, and an unknowable entry
-// could define any of the seven mapped names — so every agent is
+// could define any of the eight mapped names — so every agent is
 // skipped and none of the tree is touched. A mapped name defined at
 // multiple paths is knowable but ambiguous, and only that agent is
 // skipped.
@@ -2379,6 +2384,11 @@ func boundariesSection(spec roleSpec) string {
   preloaded remain invocable from this agent; treating them as
   grant-only is this role's discipline, not a technical restriction
   this file enforces.`, strings.Join(spec.preloadSkills, ", "))
+	} else if spec.id == RoleSentinel {
+		skills = `- This frontmatter does not include Claude Code's
+  skill-invocation tool and preloads nothing. Read each security
+  skill maestro grants with Read from the skills directory beside this
+  agent (../skills/<id>/SKILL.md).`
 	} else if spec.id == RoleBuilder {
 
 		skills = `- This frontmatter does not include Claude Code's

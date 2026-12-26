@@ -1,6 +1,6 @@
 # orchestra
 
-A shared agent kit for **OpenCode V2** and **Claude Code**: seven
+A shared agent kit for **OpenCode V2** and **Claude Code**: eight
 authored roles and a starter skill catalog, composed into one
 harness's own configuration by one opt-in command — plain markdown
 roles, validated structure, no runtime scheduler.
