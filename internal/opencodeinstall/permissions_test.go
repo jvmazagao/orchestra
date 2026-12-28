@@ -153,8 +153,8 @@ func TestPermissionsMaestro(t *testing.T) {
 	}
 
 	skill := asNested(t, ruleFor(t, rules, "skill"))
-	if got := flatKeys(skill); !equalStrings(got, []string{"*", SkillContextTask, SkillCommitPR}) {
-		t.Errorf("maestro skill rules = %v, want context-task and commit-pr granted", got)
+	if got := flatKeys(skill); !equalStrings(got, []string{"*", SkillContextTask, SkillCommitPR, SkillProjectInit}) {
+		t.Errorf("maestro skill rules = %v, want context-task, commit-pr, and project-init granted", got)
 	}
 	if got := asFlat(t, ruleFor(t, skill, "*")); got != permDeny {
 		t.Errorf("maestro skill base = %q, want deny (no accidental skill grants)", got)

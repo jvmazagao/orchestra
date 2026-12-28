@@ -2211,7 +2211,7 @@ func TestProjectDocsCopiedWithoutAnyRoleGrant(t *testing.T) {
 	}
 }
 
-func TestProjectInitCopiedWithoutAnyRoleGrant(t *testing.T) {
+func TestProjectInitCopiedGrantedOnlyToMaestro(t *testing.T) {
 	kit := writeKitFixture(t, t.TempDir(), nil)
 	global := t.TempDir()
 
@@ -2249,7 +2249,11 @@ func TestProjectInitCopiedWithoutAnyRoleGrant(t *testing.T) {
 	}
 
 	for _, spec := range fixedRoles {
-		if contains(spec.grantedSkills, SkillProjectInit) {
+		if spec.id == RoleMaestro {
+			if !contains(spec.grantedSkills, SkillProjectInit) {
+				t.Errorf("maestro does not grant project-init: %+v", spec)
+			}
+		} else if contains(spec.grantedSkills, SkillProjectInit) {
 			t.Errorf("fixed role %s grants project-init", spec.id)
 		}
 		if contains(spec.allowedRoleSkills, SkillProjectInit) {
@@ -2257,14 +2261,30 @@ func TestProjectInitCopiedWithoutAnyRoleGrant(t *testing.T) {
 		}
 	}
 	for _, a := range res.Plan.Agents {
-		if contains(a.GrantedSkills, SkillProjectInit) {
-			t.Errorf("plan agent %s grants project-init", a.ID)
-		}
 		agent, err := os.ReadFile(filepath.Join(global, "agents", a.ID+".md"))
 		if err != nil {
 			t.Fatalf("agent %s: %v", a.ID, err)
 		}
-		for _, entry := range decodePermissionList(t, string(agent)) {
+		entries := entriesForAction(decodePermissionList(t, string(agent)), "skill")
+		if a.ID == RoleMaestro {
+			if !contains(a.GrantedSkills, SkillProjectInit) {
+				t.Errorf("plan agent maestro does not grant project-init: %v", a.GrantedSkills)
+			}
+			var allowed bool
+			for _, entry := range entries {
+				if entry == [3]string{"skill", SkillProjectInit, permAllow} {
+					allowed = true
+				}
+			}
+			if !allowed {
+				t.Errorf("maestro agent file carries no allow entry for project-init: %v", entries)
+			}
+			continue
+		}
+		if contains(a.GrantedSkills, SkillProjectInit) {
+			t.Errorf("plan agent %s grants project-init", a.ID)
+		}
+		for _, entry := range entries {
 			if entry[0] == "skill" && entry[1] == SkillProjectInit {
 				t.Errorf("agent %s carries a skill entry for project-init: %v", a.ID, entry)
 			}
@@ -2308,6 +2328,22 @@ func TestProjectInitSelectsIndependentlyOfProjectDocs(t *testing.T) {
 	if resolved := res.Plan.SkillsSelection; resolved == nil || !resolved.Has(SkillProjectInit) || resolved.Has(SkillProjectDocs) {
 		t.Errorf("resolved selection = %v, want project-init without project-docs", resolved)
 	}
+	if got := planFor(t, res, RoleMaestro).GrantedSkills; !reflect.DeepEqual(got, []string{SkillContextTask, SkillProjectInit}) {
+		t.Errorf("maestro grants = %v, want context-task and project-init under its own selection", got)
+	}
+	initMaestro, err := os.ReadFile(filepath.Join(global, "agents", RoleMaestro+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var initAllowed bool
+	for _, entry := range entriesForAction(decodePermissionList(t, string(initMaestro)), "skill") {
+		if entry == [3]string{"skill", SkillProjectInit, permAllow} {
+			initAllowed = true
+		}
+	}
+	if !initAllowed {
+		t.Error("the project-init selection did not reach maestro's allowlist")
+	}
 
 	docsOnly, err := skillselection.FromIDs([]string{SkillProjectDocs})
 	if err != nil {
@@ -2327,6 +2363,18 @@ func TestProjectInitSelectsIndependentlyOfProjectDocs(t *testing.T) {
 	if resolved := res2.Plan.SkillsSelection; resolved == nil || !resolved.Has(SkillProjectDocs) || resolved.Has(SkillProjectInit) {
 		t.Errorf("resolved selection = %v, want project-docs without project-init", resolved)
 	}
+	if got := planFor(t, res2, RoleMaestro).GrantedSkills; contains(got, SkillProjectInit) {
+		t.Errorf("maestro grants = %v, want no project-init under a project-docs-only selection", got)
+	}
+	docsMaestro, err := os.ReadFile(filepath.Join(global2, "agents", RoleMaestro+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entriesForAction(decodePermissionList(t, string(docsMaestro)), "skill") {
+		if entry[0] == "skill" && entry[1] == SkillProjectInit {
+			t.Errorf("the docs-only maestro carries a skill entry for project-init: %v", entry)
+		}
+	}
 
 	stateDerived, err := runInstall(t, kit, global2, false, nil)
 	if err != nil {
@@ -2337,6 +2385,9 @@ func TestProjectInitSelectsIndependentlyOfProjectDocs(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(global2, "skills", SkillProjectInit, "SKILL.md")); !os.IsNotExist(err) {
 		t.Errorf("the state-derived rerun auto-selected project-init (err=%v)", err)
+	}
+	if got := planFor(t, stateDerived, RoleMaestro).GrantedSkills; contains(got, SkillProjectInit) {
+		t.Errorf("state-derived maestro grants = %v, want no project-init under the saved project-docs choice", got)
 	}
 }
 

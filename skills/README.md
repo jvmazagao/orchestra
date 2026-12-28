@@ -108,11 +108,14 @@ repository gets executable tests. It reuses `project-docs`
 conventions only when that skill is actually granted/loaded for the
 session — distribution is not access — and otherwise stops to
 report the dependency or proposes an approved minimal role-only
-fallback. Like `project-docs`, it backs no role: both installers
-copy it as an opt-in starter skill, granted to no fixed role and
-never preloaded, refused loudly if a kit role tries to reference
-it, and invoked by name only where the session's own rules actually
-permit the invocation.
+fallback. Like `project-docs`, it is never preloaded, and on both hosts a
+kit role that references it in its frontmatter fails the install
+loudly. Its grants differ per host: under OpenCode the maestro
+alone carries it in its skill allowlist — and only when the
+skill selection includes it — a permission applied only on the
+user's request in a session; under Claude Code it is distributed
+like `project-docs`, with no role grant, invoked by name only
+where the session's own rules actually permit the invocation.
 
 Example: open a session inside the target repository and request
 project-init by name — "use project-init to prepare my
@@ -259,13 +262,15 @@ copied as global
 OpenCode skill assets by the opt-in installer documented in
 [docs/opencode-global-install.md](../docs/opencode-global-install.md); that
 installer copies these files verbatim and does not alter their
-content, `project-docs` and `project-init` are copied without any
-role grant — the user opts in by invoking either by name in a
-session, which works only where the session's own rules actually
-permit the invocation — `commit-pr` is granted
-to the maestro alone, in maestro's skill allowlist, and `no-ai-slop` is
-granted to the builder alone, in the builder's skill allowlist for
-the writing tasks a task spec names. The Claude Code installer
+content: `project-docs` is copied without any role grant — the
+user opts in by invoking it by name in a session, which works
+only where the session's own rules actually permit the
+invocation; `commit-pr` and `project-init` are granted to the
+maestro alone, in maestro's skill allowlist — `project-init`
+only when the skill selection includes it, never preloaded and
+applied only on the user's request in a session; and
+`no-ai-slop` is granted to the builder alone, in the builder's
+skill allowlist for the writing tasks a task spec names. The Claude Code installer
 ([docs/claude-code-global-install.md](../docs/claude-code-global-install.md))
 copies the same fourteen skills, `project-docs` and `project-init`
 included — there

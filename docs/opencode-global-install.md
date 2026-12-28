@@ -48,11 +48,14 @@ commands yourself.
   effective rules, and validation stays the user's (see below and
   [commit-pr-runbook.md](commit-pr-runbook.md)).
   `project-docs` is user-supplied and `project-init`, the
-  target-repository setup skill, is kit-authored; neither grants
-  anything: no fixed role lists either, neither is ever preloaded,
-  and the user opts in by invoking either by name in a session —
-  an invocation that works only where that session's rules
-  actually permit it. `no-ai-slop` is an upstream
+  target-repository setup skill, is kit-authored; neither is ever
+  preloaded. `project-docs` grants nothing — no fixed role lists
+  it, and the user opts in by invoking it by name in a session, an
+  invocation that works only where that session's rules actually
+  permit it. `project-init` is granted to the maestro alone, and
+  only when the skill selection includes it — a permission, never
+  an automatic load or execution, applied only when the user
+  requests it in a session (detailed below). `no-ai-slop` is an upstream
   writing skill granted to the builder alone — a permission in the
   builder's skill allowlist for the writing tasks a task spec names,
   never an automatic invocation; see below.
@@ -109,7 +112,7 @@ The role → agent mapping is fixed in `internal/opencodeinstall/rolespec.go`:
 
 | Role (kit source) | OpenCode agent | Mode | Granted skills |
 | --- | --- | --- | --- |
-| `roles/maestro.md` | `maestro` | `primary` | `context-task`, `commit-pr` |
+| `roles/maestro.md` | `maestro` | `primary` | `context-task`, `commit-pr`, `project-init` |
 | `roles/ranger.md` | `ranger` | `subagent` | none |
 | `roles/designer.md` | `designer` | `subagent` | none |
 | `roles/builder.md` | `builder` | `subagent` | `react`, `python`, `go`, `no-ai-slop`, `security-api`, `security-web`, `security-mcp` |
@@ -185,7 +188,13 @@ skips a prompt. Each Git/PR call still runs under the run's
 effective rules, other project rules may still require approval
 per call, and validation belongs to the user everywhere. The
 operator-facing runbook is
-[commit-pr-runbook.md](commit-pr-runbook.md).
+[commit-pr-runbook.md](commit-pr-runbook.md). A third grant
+completes the set: `project-init`, the kit-authored
+target-repository setup skill, is granted to the maestro alone
+and applied only on the user's explicit request, and it enters
+the generated maestro allowlist only when the skill selection
+includes it — never preloaded, nothing automatic (detailed
+below).
 
 Agents are written to `<global root>/agents/<id>.md`. The fourteen
 starter skills (`context-task`, `commit-pr`, `react`,
@@ -195,10 +204,17 @@ starter skills (`context-task`, `commit-pr`, `react`,
 file-by-file from `skills/<id>/` in the kit into `<global
 root>/skills/<id>/`; symlinks inside a skill directory are refused
 rather than followed. A role that references a skill outside its
-fixed grant (for example, if `roles/ranger.md` grew a `skills:`
-entry, or if any role tried to reference `project-docs` or
-`project-init`) fails the install loudly instead of silently
-dropping or honoring it.
+fixed frontmatter allowlist (for example, if `roles/ranger.md` grew
+a `skills:` entry, or if any role tried to reference
+`project-docs`, or if any role — maestro included — tried to
+reference `project-init`) fails the install loudly instead of
+silently dropping or honoring it. That frontmatter allowlist is
+narrower than the generated runtime grants: the generated maestro
+file may carry `project-init` in its runtime skill allowlist when
+the selection includes it, but the maestro role's own frontmatter
+may still name only `context-task` and `commit-pr` — the runtime
+grant is composed by the installer's fixed mapping, never by the
+role file.
 
 `project-docs` is a user-supplied starter skill: an OKF
 documentation skill, copied for your own opt-in use. No fixed role
@@ -219,12 +235,19 @@ own declared commands read-only; and writing the minimal local
 instructions only after a human checkpoint approves the exact
 file plan, create-vs-edit per file — preserving existing
 instruction files and never scaffolding an application, running
-checks, installing anything, or touching git. No fixed role
-grants it and it is never preloaded: copying it into the global
-root is distribution, not access — the generated allowlists do
-not auto-grant it, so invoking it by name works only where the
-session's own rules actually permit the invocation, and a kit
-role that references it fails the install loudly.
+checks, installing anything, or touching git. The maestro alone
+is granted it, and only when the skill selection includes it — a
+saved selection from before it existed keeps the older choice,
+and adding it takes a rerun with a `--skills` value naming it.
+The grant is a permission, not access on its own: it is never
+preloaded, nothing executes it automatically, and the maestro
+applies it only when the user requests it in a session — the
+run's effective rules and the human checkpoint above stay
+exactly as they are. No other role grants it, so for every other
+agent invoking it by name works only where the session's own
+rules actually permit the invocation, and a kit role that
+references it in its frontmatter still fails the install
+loudly.
 
 `no-ai-slop` is an upstream writing skill,
 not authored with the kit (it ships its own `eval.md` and
@@ -371,7 +394,9 @@ denied in the end — is fixed as follows:
   separately required, never set by this global-only installer — so
   the allow applies once you enable the flag yourself, and no claim
   is made here about any current session. Skill allowlist
-  `context-task` and `commit-pr`, subagent allowlist `ranger,
+  `context-task`, `commit-pr`, and `project-init` — each granted
+  only when the skill selection includes it (see the `--skills`
+  contract above) — subagent allowlist `ranger,
   designer, builder, scout, validator`.
 - **ranger**, **designer** (subagents): same read/glob/grep grant;
   `edit` deny, `shell` deny, no skills, no subagent delegation, no

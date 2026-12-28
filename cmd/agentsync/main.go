@@ -285,13 +285,18 @@ Install behavior (opencode):
     alone — per the run's selection, and applied only for the
     task whose branch, commit, or pull request the user explicitly
     requests.
-    project-docs, the user-supplied OKF documentation skill, and
-    project-init, the target-repository setup skill, back no role:
-    no generated agent's skill allowlist grants either, a kit role
-    that references either fails the install, and the user opts in
-    by invoking either by name in a session; project-docs's
-    suggested eval/validator runs stay with the user, per the
-    operator rule that validation belongs to the user.
+    project-docs, the user-supplied OKF documentation skill, backs
+    no role: no generated agent's skill allowlist grants it, a kit
+    role that references it fails the install, and the user opts in
+    by invoking it by name in a session; its suggested
+    eval/validator runs stay with the user, per the operator rule
+    that validation belongs to the user. project-init, the
+    target-repository setup skill, is granted to the maestro alone
+    when the run's selection includes it — an on-demand grant the
+    installer derives from its own fixed mapping, never from role
+    frontmatter, so a kit role that references it still fails the
+    install; nothing preloads it, nothing runs it automatically, and
+    every other role grants it not.
     no-ai-slop, the upstream writing skill that
     edits drafts into sharper, more human writing or detects AI-slop
     patterns without rewriting, backs the builder alone: the
