@@ -356,6 +356,7 @@ func TestTogglesCoverEverySelectableSkill(t *testing.T) {
 		"research",
 		"project-docs", "project-init",
 		"no-ai-slop",
+		"security-api", "security-web", "security-mcp",
 	}
 	for i, want := range wantValues {
 		if toggles[i].Value != want {

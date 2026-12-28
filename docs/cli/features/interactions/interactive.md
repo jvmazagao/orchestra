@@ -50,7 +50,8 @@ version. The library behind the prompts is Charm Huh v2
   over half-working rendering
   ([`internal/terminalui/ui.go`](../../../../internal/terminalui/ui.go):77-92).
 - **The menu.** Exactly the flows that have an interactive form:
-  **install, models, uninstall, update, exit**. `validate` and
+  **install, models, uninstall, update, evaluate, exit** ([evaluate](../evaluate.md)
+  only reads and reports). `validate` and
   `plugin` have none — their non-interactive commands are the
   documented way to run them (:94-112).
 - **Same handlers, no subprocess.** Every flow runs the same Go
@@ -65,9 +66,11 @@ version. The library behind the prompts is Charm Huh v2
 Every writing flow crosses the same seam
 ([`interactive.go`](../../../../cmd/agentsync/interactive.go):109-128):
 
-1. **Preview.** The backend's own dry-run pass prints its **real**
-   plan — the same plan the direct command's `--dry-run` prints —
-   and writes nothing.
+1. **Preview.** The backend's own dry-run pass writes nothing. The
+   install flows print only a count of agents and skills, any
+   skipped item and the warnings; the models flow prints its
+   changes. The full install plan is the direct command's
+   `--dry-run`.
 2. **Confirm.** A huh `Apply these changes?` confirm (Apply /
    Cancel). A decline is a clean exit 0.
 3. **Apply.** Only an accepted confirm runs the real pass — and
@@ -83,8 +86,9 @@ selection **once**, before the plan — an explicit selection that
 feeds the dry-run preview and the real pass unchanged
 ([`interactive.go`](../../../../cmd/agentsync/interactive.go):381-426,
 :428-450). Update has no dry run and the flow invents none: one
-explicit network confirmation, then the exact `update` core
-(:292-306).
+explicit network confirmation, then the exact `update` core, its
+phases rendered as a spinner and its result as the quiet summary
+(:255-292).
 
 ## Cancellation — scoped, stated exactly
 
@@ -125,7 +129,7 @@ an apply confirm is the same clean exit.
   - *Claude:* the starter-skills question, then plan → confirm →
     apply — no model prompts at all; every generated agent carries
     `model: inherit` (:190-212).
-- **models** — requires all seven agents installed (an agent with
+- **models** — requires all eight agents installed (an agent with
   no installed model fails closed, pointing at `install` first,
   :321-326). A multiselect asks which agents' models change;
   every unchosen agent keeps the model in its own file — including
@@ -140,7 +144,20 @@ an apply confirm is the same clean exit.
   The contract being applied is
   [features/uninstall.md](../../features/uninstall.md).
 - **update** — one network confirmation, then the exact `update`
-  core (:292-306).
+  core (:255-292). While it runs, the phases render as one
+  indeterminate spinner line — *Checking for updates…*,
+  *Downloading bundle…*, *Installing update…* — drawn with the Go
+  standard library only
+  ([`internal/terminalui/progress.go`](../../../../internal/terminalui/progress.go):113-184)
+  and cleared before the result prints, so nothing interleaves. No
+  technical log lines ever reach the menu: success is the quiet
+  summary, and a failure is a friendly account that claims only
+  what the core guarantees (a refusal changed nothing, an invalid
+  kit installed nothing, a prior version is never deleted) and
+  points at `orchestra update --verbose` for the diagnosis — the
+  menu's one mention of that flag (:294-318). Declining the
+  confirm prints the cancellation line through the same writer
+  (:264-272).
 
 ## Fail-closed posture
 

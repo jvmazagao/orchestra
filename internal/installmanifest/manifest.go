@@ -55,6 +55,7 @@ var FixedAgentIDs = []string{
 	"scout",
 	"researcher",
 	"validator",
+	"sentinel",
 }
 
 type AgentRecord struct {

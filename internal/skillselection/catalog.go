@@ -1,5 +1,5 @@
 // Package skillselection owns the user-selectable starter skills: the
-// fixed eleven-skill vocabulary both harness installers copy, the
+// fixed fourteen-skill vocabulary both harness installers copy, the
 // per-harness selection state file that records which of them the user
 // chose at install time, and the role-body composition that drops the
 // role text a selection disables. Selection resolution is one rule both
@@ -8,7 +8,7 @@
 // file applies; with neither, the legacy default selects the whole
 // current starter-skill catalog.
 //
-// The vocabulary is closed. Exactly eleven starter skills exist,
+// The vocabulary is closed. Exactly fourteen starter skills exist,
 // context-task is mandatory and always selected, the three research
 // skills form one indivisible group — all three or none — and every
 // other skill is individually selectable. A selection naming anything
@@ -44,6 +44,9 @@ var IDs = []string{
 	"project-docs",
 	"project-init",
 	"no-ai-slop",
+	"security-api",
+	"security-web",
+	"security-mcp",
 }
 
 type Group struct {
@@ -67,6 +70,7 @@ var Groups = []Group{
 	},
 	{Key: "docs", Label: "Docs", IDs: []string{"project-docs", "project-init"}},
 	{Key: "writing", Label: "Writing", IDs: []string{"no-ai-slop"}},
+	{Key: "security", Label: "Security", IDs: []string{"security-api", "security-web", "security-mcp"}},
 }
 
 type Selection struct {

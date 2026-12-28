@@ -9,11 +9,11 @@
 //
 //   - The kit is re-validated (agentkit/internal/kit) before anything
 //     else; an invalid kit installs nothing. The installer composes a
-//     FIXED mapping: seven roles (maestro, ranger, designer, builder,
-//     scout, researcher, validator) and eleven starter skills
+//     FIXED mapping: eight roles (maestro, ranger, designer, builder,
+//     scout, researcher, validator, sentinel) and fourteen starter skills
 //     (context-task, commit-pr, react, python, go, web-research,
 //     docs-research, papers-research, project-docs, project-init,
-//     no-ai-slop). A
+//     no-ai-slop, security-api, security-web, security-mcp). A
 //     role that references a skill outside its mapped set fails the
 //     install instead of being silently dropped or granted. That
 //     mapping is a prerequisite, not a best-effort surface: a kit
@@ -23,7 +23,7 @@
 //     effort, do not fail"): a safe, cleanly identified collision is
 //     backed up and replaced; an unsafe or ambiguous one is skipped
 //     and left untouched, with the reason reported per item. The run
-//     reports complete only when all seven agents and all eleven skills
+//     reports complete only when all eight agents and all fourteen skills
 //     were written and verified; otherwise it reports PARTIAL /
 //     INCOMPLETE with the installed and skipped lists — and still
 //     exits 0, per that same user choice.
@@ -38,7 +38,7 @@
 //     written, leaving exactly one definition of the name. An entry
 //     whose identity cannot be determined safely (unreadable,
 //     malformed, nameless, or a symlink) skips EVERY agent: which of
-//     the seven names such an entry defines is unknowable without
+//     the eight names such an entry defines is unknowable without
 //     following or reading it, so no agent name is claimed while any
 //     identity is unknown. A mapped name defined at multiple paths is
 //     an ambiguous identity, and only that agent is skipped. Skills
@@ -155,16 +155,6 @@
 //     read or written, the selection state included. context-task
 //     is mandatory and never deselectable, and the three research
 //     skills are one indivisible group — all three or none.
-//   - The builder is the one child whose tools line carries Claude
-//     Code's skill-invocation tool: an availability bound only, never
-//     a grant — no skills field is written for it and nothing is
-//     preloaded. The generated boundaries state the honest
-//     reachability (any installed skill is invocable through that
-//     tool) and bound it behaviorally: the builder invokes a skill
-//     only as maestro's reconciled task spec grants it for the task,
-//     the writing skill no-ai-slop only when that spec calls the task
-//     a writing task and the skill is actually accessible. Every
-//     other child keeps no skill-invocation tool at all.
 //   - No permission mode is ever configured and "bypassPermissions"
 //     is never written. Permission handling follows the session's
 //     existing settings: prompts happen only where those settings
@@ -259,6 +249,7 @@ const (
 	RoleScout      = "scout"
 	RoleResearcher = "researcher"
 	RoleValidator  = "validator"
+	RoleSentinel   = "sentinel"
 )
 
 const (
@@ -273,6 +264,9 @@ const (
 	SkillProjectDocs    = "project-docs"
 	SkillProjectInit    = "project-init"
 	SkillNoAISlop       = "no-ai-slop"
+	SkillSecurityAPI    = "security-api"
+	SkillSecurityWeb    = "security-web"
+	SkillSecurityMCP    = "security-mcp"
 )
 
 // Claude Code tool allowlists emitted in the children's frontmatter
@@ -283,7 +277,7 @@ const (
 const (
 	toolsReadOnly = "Read, Grep, Glob"
 
-	toolsBuilder = "Read, Grep, Glob, Edit, Write, Bash, Skill"
+	toolsBuilder = "Read, Grep, Glob, Edit, Write, Bash"
 
 	toolsScout = "Read, Grep, Glob, WebFetch, WebSearch"
 
@@ -334,9 +328,10 @@ var fixedRoles = []roleSpec{
 		preloadSkills:     []string{SkillWebResearch, SkillDocsResearch, SkillPapersResearch},
 	},
 	{id: RoleValidator, tools: toolsValidator},
+	{id: RoleSentinel, tools: toolsReadOnly},
 }
 
-var starterSkills = []string{SkillContextTask, SkillCommitPR, SkillReact, SkillPython, SkillGo, SkillWebResearch, SkillDocsResearch, SkillPapersResearch, SkillProjectDocs, SkillProjectInit, SkillNoAISlop}
+var starterSkills = []string{SkillContextTask, SkillCommitPR, SkillReact, SkillPython, SkillGo, SkillWebResearch, SkillDocsResearch, SkillPapersResearch, SkillProjectDocs, SkillProjectInit, SkillNoAISlop, SkillSecurityAPI, SkillSecurityWeb, SkillSecurityMCP}
 
 func GlobalRoot(home string) (string, error) {
 	if home == "" {
@@ -439,7 +434,7 @@ type Plan struct {
 // Complete reports whether the plan installs every fixed agent and
 // every SELECTED starter skill with nothing skipped. A real Run that
 // returns without error and a Complete plan wrote and verified all
-// seven agents and every selected skill; anything else is explicitly
+// eight agents and every selected skill; anything else is explicitly
 // PARTIAL / INCOMPLETE. A skill the selection excludes is never an
 // incompleteness: it was never going to be written, and an existing
 // directory it leaves behind is kept but not enabled, reported per
@@ -834,7 +829,7 @@ func skipAllSkills(skills []*SkillPlan, reason string) {
 // definition safe to back up and replace. Any problem (an unreadable,
 // malformed, nameless, or symlinked entry, or an unscannable path)
 // leaves that entry's identity unknowable, and an unknowable entry
-// could define any of the seven mapped names — so every agent is
+// could define any of the eight mapped names — so every agent is
 // skipped and none of the tree is touched. A mapped name defined at
 // multiple paths is knowable but ambiguous, and only that agent is
 // skipped.
@@ -2391,17 +2386,20 @@ func boundariesSection(spec roleSpec) string {
   preloaded remain invocable from this agent; treating them as
   grant-only is this role's discipline, not a technical restriction
   this file enforces.`, strings.Join(spec.preloadSkills, ", "))
+	} else if spec.id == RoleSentinel {
+		skills = `- This frontmatter does not include Claude Code's
+  skill-invocation tool and preloads nothing. Read each security
+  skill maestro grants with Read from the skills directory beside this
+  agent (../skills/<id>/SKILL.md).`
 	} else if spec.id == RoleBuilder {
 
-		skills = `- This frontmatter includes Claude Code's
-  skill-invocation tool and preloads nothing: it carries no skills
-  field, so no skill is granted by frontmatter. The tool can invoke
-  ANY skill installed beside this agent — that reachability is
-  stated, not claimed away — so which skills this agent may
-  actually use is behavioral, not technical: a skill is invoked only
-  as maestro's task spec grants it for the task at hand, and the
-  writing skill no-ai-slop only when that spec calls the task a
-  writing task and the skill is actually accessible to the run.`
+		skills = `- This frontmatter does not include Claude Code's
+  skill-invocation tool and preloads nothing, so no skill is granted by
+  frontmatter. When maestro's task spec grants a skill, read its
+  SKILL.md with Read from the skills directory beside this agent
+  (../skills/<id>/SKILL.md). Read no skill the spec does not grant, and
+  the writing skill no-ai-slop only when that spec calls the task a
+  writing task.`
 	} else if len(spec.preloadSkills) > 0 {
 		// Only the researcher reaches this branch: a bounded tools
 		// line without the skill-invocation tool AND a preload. The
@@ -2877,6 +2875,16 @@ func quotedList(values []string) string {
 	return strings.Join(quoted, ", ")
 }
 
+const reportLengthSection = `
+## Report length
+
+- Return only what the caller needs to act, plus every field this role
+  requires in its report.
+- No preamble, no restating the task, no narration of your steps.
+- Cite file:line instead of pasting file contents. Quote command output
+  only where it is the evidence, and only the lines that matter.
+`
+
 func agentMarkdown(role *roleDoc, spec roleSpec, model string) (string, error) {
 	front := &yaml.Node{Kind: yaml.MappingNode}
 	appendPair(front, "name", strScalar(role.ID))
@@ -2901,7 +2909,7 @@ func agentMarkdown(role *roleDoc, spec roleSpec, model string) (string, error) {
 	}
 
 	body := normalizeBody(role.Body)
-	out := "---\n" + buf.String() + "---\n\n" + body + boundariesSection(spec)
+	out := "---\n" + buf.String() + "---\n\n" + body + reportLengthSection + boundariesSection(spec)
 	switch spec.id {
 	case RoleMaestro:
 		out += maestroValidationNote

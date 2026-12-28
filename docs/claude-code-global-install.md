@@ -24,11 +24,12 @@ yourself.
   configuration; a project directory is only checked read-only, to
   warn about precedence (see below).
 - **A fixed mapping, not a generator.** The installer composes exactly
-  seven kit roles into seven Claude Code agents, and copies the
-  selected starter skills from the fixed eleven-skill catalog
+  eight kit roles into eight Claude Code agents, and copies the
+  selected starter skills from the fixed fourteen-skill catalog
   (`context-task`, `commit-pr`, `react`, `python`, `go`,
   `web-research`, `docs-research`, `papers-research`, `project-docs`,
-  `project-init`, `no-ai-slop`) — it does not expose a flag to
+  `project-init`, `no-ai-slop`, `security-api`, `security-web`,
+  `security-mcp`) — it does not expose a flag to
   rename an agent or add extra skills; the one selection surface
   is the documented `--skills` flag and the guided menu
   ([cli/features/install.md](cli/features/install.md)). `commit-pr`,
@@ -59,19 +60,18 @@ yourself.
   loudly if a kit role references it. `no-ai-slop` is
   an upstream writing skill that this install
   grants to no one through frontmatter and never preloads: the
-  builder's tools line carries the skill-invocation tool as a
-  coarse availability bound — it can technically invoke any
-  installed skill — and the builder's generated boundaries bound its
-  use behaviorally, the writing skill only for the writing tasks the
+  builder's tools line has no skill-invocation tool — it reads a
+  granted skill's SKILL.md with `Read` — and the builder's generated
+  boundaries bound that behaviorally, the writing skill only for the writing tasks the
   reconciled task spec names. (The OpenCode installer copies the
-  same eleven skills the same way — there `commit-pr` is granted in
+  same fourteen skills the same way — there `commit-pr` is granted in
   maestro's skill allowlist,
   and `no-ai-slop` is granted
   in the builder's skill allowlist; see
   [Installing into OpenCode](opencode-global-install.md).)
 - **Best effort against existing state, hard on the kit.** The fixed
   mapping is a prerequisite, not a best-effort surface: an invalid kit,
-  or a kit that cannot compose the seven roles and eleven starter skills
+  or a kit that cannot compose the eight roles and fourteen starter skills
   (a missing role, a missing starter skill, a symlinked skill source,
   a role granting a skill outside its mapped set), refuses the whole
   run before anything is written. Against EXISTING user-level state the
@@ -79,7 +79,7 @@ yourself.
   effort, do not fail"): a safe, cleanly identified collision is
   backed up and replaced; an unsafe or ambiguous one is skipped and
   left untouched with its reason reported per item. A run that wrote
-  and verified all seven agents and all eleven skills reports
+  and verified all eight agents and all fourteen skills reports
   "install complete"; anything else reports **PARTIAL / INCOMPLETE**
   with the installed and skipped lists — and still exits 0, per that
   same user choice. Failures DURING the writes are not best-effort:
@@ -107,7 +107,7 @@ yourself.
   twice.
   An entry whose identity cannot be read safely (unreadable,
   malformed frontmatter, no usable `name`, or a symlink) skips EVERY
-  agent — which of the seven names such an entry defines is unknowable
+  agent — which of the eight names such an entry defines is unknowable
   without following or reading it, so no agent name is claimed while
   any identity is unknown — and a mapped name defined at multiple
   paths skips only that one agent. Skip messages quote no file
@@ -150,7 +150,7 @@ yourself.
   skip and leave untouched), scanning agent identities read-only,
   and emitting warnings.
 
-## The seven agents and eleven skills
+## The eight agents and fourteen skills
 
 The role → agent mapping is fixed in `internal/claudeinstall/install.go`:
 
@@ -159,15 +159,16 @@ The role → agent mapping is fixed in `internal/claudeinstall/install.go`:
 | `roles/maestro.md` | `maestro` | *(omitted — all tools available)* | `context-task`, `commit-pr` |
 | `roles/ranger.md` | `ranger` | `Read, Grep, Glob` | none |
 | `roles/designer.md` | `designer` | `Read, Grep, Glob` | none |
-| `roles/builder.md` | `builder` | `Read, Grep, Glob, Edit, Write, Bash, Skill` | none |
+| `roles/builder.md` | `builder` | `Read, Grep, Glob, Edit, Write, Bash` | none |
 | `roles/scout.md` | `scout` | `Read, Grep, Glob, WebFetch, WebSearch` | none |
 | `roles/validator.md` | `validator` | `Read, Grep, Glob, Bash` | none |
+| `roles/sentinel.md` | `sentinel` | `Read, Grep, Glob` | none |
 | `roles/researcher.md` | `researcher` | `Read, Grep, Glob, WebFetch, WebSearch, Write` | `web-research`, `docs-research`, `papers-research` |
 
 Per Claude Code's documented frontmatter semantics, the `tools` line
 is an explicit allowlist and omitting it leaves every tool available —
 so maestro, generated without a `tools` line, keeps Claude Code's
-default toolset, while the six non-maestro agents are bounded to
+default toolset, while the seven non-maestro agents are bounded to
 exactly the tools listed. maestro's `skills` line preloads exactly
 `context-task` and `commit-pr` through the
 documented per-agent
@@ -262,17 +263,19 @@ request names, never a later task, session, or subagent call. The
 operator-facing runbook (em português) is
 [commit-pr-runbook.md](commit-pr-runbook.md).
 
-The role bodies are preserved verbatim; two generated additions follow
-each body (see "What gets written"): a fixed "Availability
+The role bodies are preserved verbatim; generated additions follow
+each body (see "What gets written"): a fixed "Report length" section
+and "Availability
 boundaries" note on every agent, and a harness-specific note on
 exactly five agents — maestro, scout, the researcher, the builder,
 and the validator (see
 "Validation belongs to the user" and the caveats below).
 
-Agents are written to `~/.claude/agents/<id>.md`. The eleven
+Agents are written to `~/.claude/agents/<id>.md`. The fourteen
 starter skills (`context-task`, `commit-pr`, `react`,
 `python`, `go`, `web-research`, `docs-research`, `papers-research`,
-`project-docs`, `project-init`, `no-ai-slop`) are
+`project-docs`, `project-init`, `no-ai-slop`, `security-api`,
+`security-web`, `security-mcp`) are
 copied file-by-file from `skills/<id>/` in the kit into
 `~/.claude/skills/<id>/`, including files nested in real
 subdirectories — `project-docs` arrives whole, its `references/`
@@ -302,8 +305,8 @@ rules actually permit it. `no-ai-slop` is kept
 ungranted the same way — nothing preloads it and no frontmatter
 `skills` field lists it — and that refusal costs the builder
 nothing at runtime, because its use of the skill needs no
-frontmatter at all: the builder's tools line carries the
-skill-invocation tool as a coarse availability bound, and its
+frontmatter at all: the builder reads the granted skill's
+SKILL.md with `Read`, and its
 generated boundaries bound that use behaviorally to the writing
 tasks the task spec names (see the guardrail caveats below).
 
@@ -356,7 +359,7 @@ Each generated agent file has YAML frontmatter with, in this order:
 
 - `name` — the fixed role ID (`maestro`, `ranger`, …).
 - `description` — the kit role's own `description`, reused verbatim.
-- `tools` — only for the six non-maestro agents; the exact allowlist
+- `tools` — only for the seven non-maestro agents; the exact allowlist
   from the table above. maestro omits the line.
 - `skills` — only for maestro and the researcher: `context-task`
   and `commit-pr` for maestro, and `web-research`,
@@ -389,13 +392,10 @@ Code's own. The role body follows verbatim, then:
   guaranteed. Its skills bullet is role-aware: ranger, designer,
   scout, and validator read that they can neither invoke installed
   skills as skills nor were granted any (the files stay readable as
-  plain text); the builder reads its own bullet — its tools line
-  includes the skill-invocation tool and preloads nothing, so no
-  skill is granted by frontmatter, the tool can invoke ANY
-  installed skill, and which skills it may actually use is
-  behavioral: a skill is invoked only as the task spec grants it,
-  the writing skill `no-ai-slop` only for the writing tasks the
-  spec names; maestro reads that its preload is an actual grant and
+  plain text); the builder reads its own bullet — no skill-invocation tool and
+  nothing preloaded; it reads a skill's SKILL.md with `Read` only as
+  the task spec grants it, the writing skill `no-ai-slop` only for the
+  writing tasks the spec names; maestro reads that its preload is an actual grant and
   that installed-but-unpreloaded skills remain invocable from
   maestro — treating those as grant-only is maestro's discipline, not
   a technical restriction; the researcher reads that its three
@@ -525,18 +525,14 @@ claim:
   on, and it does not itself prompt per access, so the workflow's
   approval, destination, and never-overwrite rules stay behavioral,
   with the agent halting and reporting when it cannot ensure them.
-  builder gets read+edit+Bash+Skill (`Read, Grep, Glob, Edit, Write,
-  Bash, Skill`) — its `Bash` backs the role's
-  approval-gated, filesystem-only shell as a coarse availability
-  bound: it neither pins the command, the touched paths, nor the
-  per-call user approval, so it is never a sandbox, and never
-  verification; its `Skill`, the skill-invocation tool, is likewise
-  a coarse availability bound and never a grant — nothing preloads
-  for the builder and the tool can technically invoke any installed
-  skill, so the generated boundaries state that honestly and bound
-  its use behaviorally to the skills the task spec grants, the
-  writing skill `no-ai-slop` only for the writing tasks the spec
-  names; the validator gets
+  builder gets read+edit+Bash (`Read, Grep, Glob, Edit, Write,
+  Bash`) — its `Bash` backs the role's approval-gated,
+  filesystem-only shell as a coarse availability bound: it neither
+  pins the command, the touched paths, nor the per-call user
+  approval, so it is never a sandbox, and never verification; it has
+  no skill-invocation tool, which keeps the installed-skill listing
+  out of its context, and reads a granted skill's SKILL.md with
+  `Read`; the validator gets
   read+Bash (`Read, Grep, Glob, Bash`) with no web, no edit, and no
   skill-invocation tool. Its `Bash` is likewise a coarse availability bound:
   it neither pins the command nor enforces the one-approval list,
@@ -556,7 +552,7 @@ claim:
   override behavior at runtime.
 - **Skills: installed is not the same as granted — for maestro and
   the researcher it is reachability plus actual grants, and for the
-  builder reachability plus behavioral discipline.** Copying
+  builder reading plus behavioral discipline.** Copying
   `react`, `python`, and `go` into `~/.claude/skills` makes them
   *discoverable* by any Claude Code session whose toolset includes the
   skill tool. maestro retains the skill-invocation tool and **can
@@ -564,12 +560,11 @@ claim:
   are actually
   preloaded (granted) to it, so "stack-skill grants come only from the
   reconciled task spec" is maestro's behavioral discipline, not a
-  technical bound this install enforces. The builder carries the
-  skill-invocation tool with nothing preloaded: it can technically
-  invoke any installed skill — reachability stated honestly in its
-  generated file — and its grants stay behavioral the same way
-  maestro's do, the writing skill `no-ai-slop` used only for the
-  writing tasks the reconciled task spec names. The researcher cannot
+  technical bound this install enforces. The builder has no skill
+  tool and nothing preloaded: it reads a granted skill's SKILL.md
+  with `Read`, and its grants stay behavioral the same way maestro's
+  do, the writing skill `no-ai-slop` used only for the writing tasks
+  the reconciled task spec names. The researcher cannot
   invoke installed skills as skills (no skill tool in its allowlist),
   but its three research skills arrive through the documented `skills`
   preload — actual grants for it, per the same mechanism as maestro's
@@ -631,7 +626,7 @@ surfaced as warnings where they can be detected cheaply:
   `.claude` itself is a real directory: a symlinked or non-directory
   `.claude` is never resolved, nothing behind it is read, and one
   warning says exactly that. Running the install from inside
-  a project that defines one of the seven names anywhere in that tree
+  a project that defines one of the eight names anywhere in that tree
   warns about it; an entry that cannot be scanned safely is warned
   about as undetectable rather than guessed past.
 - **Project settings.** A project's `.claude/settings.json` (and
@@ -725,7 +720,7 @@ whole plan is clean.
 
 - An existing `~/.claude/agents/<id>.md`, or an existing definition
   **anywhere** under `~/.claude/agents` whose frontmatter `name`
-  equals one of the seven IDs (nested, or under a completely different
+  equals one of the eight IDs (nested, or under a completely different
   filename) — when the file is a regular, readable, cleanly identified
   one. It is renamed in place to a unique sibling
   (`<original>.agentsync.backup.<stamp>.<n>`, a name that never ends
@@ -765,7 +760,7 @@ whole plan is clean.
 - Any `.md` entry under `~/.claude/agents` whose identity cannot be
   read safely — unreadable, malformed frontmatter, no usable `name`,
   or a symlink (file or directory). This skips EVERY agent, because
-  which of the seven names such an entry defines is unknowable; skills
+  which of the eight names such an entry defines is unknowable; skills
   may still install. Non-agent files are ignored.
 - A mapped name defined at multiple paths: knowable but ambiguous, so
   only that agent is skipped.

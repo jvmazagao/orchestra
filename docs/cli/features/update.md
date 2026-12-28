@@ -10,14 +10,15 @@ tags: [orchestra, cli, update, self-update]
 
 # update
 
-`orchestra update`
+`orchestra update` · `orchestra update --verbose`
 
-Self-update of the CLI itself. Takes **no flags** — no version pin,
-no `--dry-run`, no `--kit` — and never resolves a kit source, so it
-works from a public checkout:
+Self-update of the CLI itself. Takes exactly one optional flag,
+`--verbose`; still no version pin, no `--dry-run`, no `--kit` — and
+it never resolves a kit source, so it works from a public checkout:
 
 ```sh
 go run ./cmd/agentsync update
+go run ./cmd/agentsync update --verbose
 ```
 
 ## What it does
@@ -63,15 +64,28 @@ go run ./cmd/agentsync update
   from `PATH`, the export line is printed for the user to add
   themselves.
 - Same version already installed → `already up to date`, exit 0.
+- **Quiet by default; `--verbose` adds the detail.** The default
+  output is one short summary line — `orchestra <tag> installed` or
+  `already up to date` — plus only the notes that need attention: a
+  kept previous bundle (in a short actionable form), a missing
+  `~/.local/bin` on `PATH` with its export line, and any other
+  notice. `--verbose` adds the progress phases (`checking for
+  updates...`, `downloading the release bundle...`, `installing
+  the update...`), the installed paths, the command-link detail,
+  and every notice in full. Errors keep their actionable refusal
+  reasons in both modes; the interactive menu summarizes them
+  instead — see
+  [interactions/interactive.md](interactions/interactive.md).
 
 ## Scope boundary
 
 `update` manages **only the CLI**: the bundle directory and the
 command link. It does not touch the OpenCode or Claude Code agent
-installs — the run receives nothing but the home directory and
-`PATH` ([`main.go`](../../../cmd/agentsync/main.go):857-866). After an
-update, installed agents are unchanged until `install` is run again
-explicitly.
+installs — the run's inputs are nothing but the home directory and
+`PATH` ([`main.go`](../../../cmd/agentsync/main.go):877-880; under
+`--verbose` it also carries a presentation-only phase callback).
+After an update, installed agents are unchanged until `install` is
+run again explicitly.
 
 ## Exit codes
 
@@ -79,10 +93,11 @@ explicitly.
 |---|---|
 | 0 | Success, including already up to date |
 | 1 | Any failure or safety refusal |
-| 2 | Usage error — any extra argument |
+| 2 | Usage error — any argument beyond `--verbose` |
 
-Source: [`main.go`](../../../cmd/agentsync/main.go):550-588 (usage),
-:841-873 (runUpdate and updateCore); link recognition:
+Source: [`main.go`](../../../cmd/agentsync/main.go):90,
+:239-244, :623-635 (usage); :846-892 (updateFlags, runUpdate,
+updateCore); link recognition:
 [`internal/orchestraupdate/layout.go`](../../../internal/orchestraupdate/layout.go):109-137,
 :182-209.
 

@@ -16,9 +16,9 @@ tags: [orchestra, cli, install, opencode, claude-code]
 `orchestra install opencode --global [--kit path] [--dry-run] [--skills selection]`
 `orchestra install claude --global [--kit path] [--dry-run] [--skills selection]`
 
-Copies the kit's fixed roles (7: maestro, ranger, designer, builder,
-researcher, scout, validator) and the selected starter skills
-(eleven in the catalog) into one harness's user-global
+Copies the kit's fixed roles (8: maestro, ranger, designer, builder,
+researcher, scout, validator, sentinel) and the selected starter skills
+(fourteen in the catalog) into one harness's user-global
 configuration. `--global` is required and is
 the only scope — only user-global configuration is written; project
 definitions may be inspected read-only for override warnings but are
@@ -31,16 +31,17 @@ Both commands share the kit resolver and exit-code conventions
 
 ## Starter-skill selection
 
-Both commands compose the same fixed catalog of eleven starter
+Both commands compose the same fixed catalog of fourteen starter
 skills and resolve one selection the same way: the mandatory
-**context-task**, always installed and never a choice, plus five
+**context-task**, always installed and never a choice, plus six
 selectable groups — **Workflow**
 (commit-pr), **Stack** (react, python, go), **Research**
 (web-research, docs-research, papers-research — one indivisible
 group: all three or none), **Docs** (project-docs, project-init —
 two independent skills, each its own toggle, never an all-or-none
-pair), and **Writing** (no-ai-slop). Skill prose, grants, and
-licenses live in the
+pair), **Writing** (no-ai-slop), and **Security** (security-api,
+security-web, security-mcp — three independent skills, each its own
+toggle). Skill prose, grants, and licenses live in the
 [contributing catalog](../../contributing.md#the-starter-skill-catalog).
 
 - **Resolution, fail-closed.** An explicit selection — the `--skills`
@@ -202,7 +203,8 @@ prompted), :1076-1246 (claudeInstallCore); detail guide:
   for, and `--skills` parses a selection without ever opening a
   prompt — the guided menu is the only interactive skills surface.
   `--dry-run` prints the full plan and writes nothing — no prompts at
-  all.
+  all. A real install, for either harness, prints counts of files
+  written and backups kept instead of the plan or each path.
 - Writes the same 7 fixed roles into `~/.claude/agents/<id>.md` and
   the selected starter skills into `~/.claude/skills/<id>/`. Claude
   Code identifies agents by frontmatter name, so preflight scans the
@@ -249,7 +251,7 @@ roles **refuses the run** — an unknown manifest is never
 overwritten. OpenCode records every agent the run writes and, when
 the entire plan is byte-identical no-ops, seeds a record for every
 agent (the files are proven to be this kit's composition);
-`models opencode` re-records all seven with their final bytes;
+`models opencode` re-records all eight with their final bytes;
 Claude records only the agents actually written, preserving prior
 records verbatim
 ([`internal/opencodeinstall/install.go`](../../../internal/opencodeinstall/install.go):1612,

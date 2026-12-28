@@ -161,8 +161,8 @@ func TestPermissionsMaestro(t *testing.T) {
 	}
 
 	sub := asNested(t, ruleFor(t, rules, "subagent"))
-	if got := flatKeys(sub); !equalStrings(got, []string{"*", RoleRanger, RoleDesigner, RoleBuilder, RoleScout, RoleValidator}) {
-		t.Errorf("maestro subagent rules = %v, want only ranger/designer/builder/scout/validator", got)
+	if got := flatKeys(sub); !equalStrings(got, []string{"*", RoleRanger, RoleDesigner, RoleBuilder, RoleScout, RoleValidator, RoleSentinel}) {
+		t.Errorf("maestro subagent rules = %v, want only ranger/designer/builder/scout/validator/sentinel", got)
 	}
 	for _, id := range []string{RoleRanger, RoleDesigner, RoleBuilder, RoleScout, RoleValidator} {
 		if got := asFlat(t, ruleFor(t, sub, id)); got != permAllow {
@@ -329,7 +329,7 @@ func TestPermissionsBuilder(t *testing.T) {
 		t.Errorf("builder shell = %q, want ask (approval-gated, filesystem-only; never verification, and never granted for the temporary directories)", got)
 	}
 	skill := asNested(t, ruleFor(t, rules, "skill"))
-	if got := flatKeys(skill); !equalStrings(got, []string{"*", SkillReact, SkillPython, SkillGo, SkillNoAISlop}) {
+	if got := flatKeys(skill); !equalStrings(got, []string{"*", SkillReact, SkillPython, SkillGo, SkillNoAISlop, SkillSecurityAPI, SkillSecurityWeb, SkillSecurityMCP}) {
 		t.Errorf("builder skill rules = %v, want react, python, go, and the writing skill no-ai-slop granted", got)
 	}
 	if got := asFlat(t, ruleFor(t, skill, SkillGo)); got != permAllow {
@@ -832,6 +832,7 @@ func TestAgentMarkdownFrontmatterOrderAndFields(t *testing.T) {
 				{"subagent", RoleBuilder, permAllow},
 				{"subagent", RoleScout, permAllow},
 				{"subagent", RoleValidator, permAllow},
+				{"subagent", RoleSentinel, permAllow},
 			}
 		}
 		if got := entriesForAction(perms, "subagent"); !equalTriples(got, wantSubagent) {

@@ -757,7 +757,10 @@ class BootstrapFlow(InstallBootstrapTests):
     def test_happy_path_darwin_arm64_real_tar(self):
         proc = self.run_happy()
         self.assertEqual(proc.returncode, 0, proc.stderr.decode())
-        self.assertIn("darwin/arm64", proc.stdout.decode())
+        # Quiet default: install.sh itself prints nothing on the
+        # success path and the silent fake candidate adds no output,
+        # so stdout must be exactly empty.
+        self.assertEqual(proc.stdout, b"")
 
         cand = self.candidate_entries()
         self.assertEqual(len(cand), 1, "candidate must run exactly once")
@@ -791,7 +794,21 @@ class BootstrapFlow(InstallBootstrapTests):
         self.assertEqual(self.snapshot(self.home), [])
         self.assertEqual(self.snapshot(self.scratch), [])
         self.assert_no_leftovers()
-        self.assertIn("done", proc.stdout.decode())
+
+    def test_verbose_trace_and_flag_forwarding(self):
+        # --verbose is the one accepted argument: it turns on this
+        # script's technical trace (the platform line, the download
+        # steps, the closing status; the fake candidate never prints,
+        # so stdout is install.sh alone) and exactly that flag is
+        # forwarded to the updater.
+        proc = self.run_happy(args=("--verbose",))
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode())
+        out = proc.stdout.decode()
+        self.assertIn("darwin/arm64", out)
+        self.assertIn("downloading orchestra-%s-SHA256SUMS" % self.tag, out)
+        self.assertIn("done", out)
+        cand = self.candidate_entries()
+        self.assertEqual(cand[0]["argv"], ["update", "--verbose"])
 
     def test_platform_matrix(self):
         cases = [

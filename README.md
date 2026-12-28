@@ -1,6 +1,6 @@
 # orchestra
 
-A shared agent kit for **OpenCode V2** and **Claude Code**: seven
+A shared agent kit for **OpenCode V2** and **Claude Code**: eight
 authored roles and a starter skill catalog, composed into one
 harness's own configuration by one opt-in command — plain markdown
 roles, validated structure, no runtime scheduler.
@@ -68,8 +68,8 @@ Every install includes the mandatory context-task skill; the rest are chosen
 
 ## Contributing
 
-Development — running from source, operator-run checks, packaging,
-releases — is documented in
+Development — running from source, approval-gated validation,
+packaging, releases — is documented in
 [docs/contributing.md](docs/contributing.md); single maintainer
 [@jvmazagao](https://github.com/jvmazagao).
 

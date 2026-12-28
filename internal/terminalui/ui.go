@@ -35,6 +35,7 @@ const (
 	MenuModels    = "models"
 	MenuUninstall = "uninstall"
 	MenuUpdate    = "update"
+	MenuEvaluate  = "evaluate"
 	MenuExit      = "exit"
 )
 
@@ -93,6 +94,7 @@ func menuOptions() []optionPair {
 		{Label: "models — choose the OpenCode agents' models", Value: MenuModels},
 		{Label: "uninstall — move a harness's kit agents into a backup", Value: MenuUninstall},
 		{Label: "update — update the orchestra command from the network", Value: MenuUpdate},
+		{Label: "evaluate — estimate agent costs from local transcripts", Value: MenuEvaluate},
 		{Label: "exit", Value: MenuExit},
 	}
 }
@@ -110,6 +112,21 @@ func (u *UI) SelectMenu() (string, error) {
 		Value(&choice).
 		Height(10))
 	return choice, err
+}
+
+func (u *UI) SelectPeriod() (int, error) {
+	days := 7
+	err := u.runForm(huh.NewSelect[int]().
+		Title("Costs for which period?").
+		Options(
+			huh.NewOption("last 7 days", 7),
+			huh.NewOption("today (UTC)", 1),
+			huh.NewOption("last 30 days", 30),
+			huh.NewOption("everything", 0),
+		).
+		Value(&days).
+		Height(10))
+	return days, err
 }
 
 func (u *UI) SelectInstallEnv() (string, error) {

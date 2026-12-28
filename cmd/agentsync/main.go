@@ -6,7 +6,7 @@
 // All write commands are global-only, never touch project-level
 // configuration, and never blindly overwrite existing skill assets.
 // Existing global OpenCode agent files follow a fixed, user-confirmed
-// rule: the model line in each of the seven agents/<id>.md files is the
+// rule: the model line in each of the eight agents/<id>.md files is the
 // one field an install preserves — every other field is freshly
 // composed under that model, so a byte-identical file is a true no-op,
 // and a different regular file is REPLACED after a unique timestamped
@@ -21,7 +21,7 @@
 // explicit model choice only for NEW agents — agents whose global
 // file already exists keep their own files' models and are never
 // prompted, so a rerun with nothing new to create needs no terminal —
-// while orchestra models opencode deliberately prompts for all seven; a
+// while orchestra models opencode deliberately prompts for all eight; a
 // prompted run without an interactive terminal fails closed before
 // any write. The Claude Code install is non-interactive: every
 // agent is generated with Claude Code's documented "model: inherit",
@@ -87,10 +87,16 @@ Usage:
   orchestra install claude --global [--kit path] [--dry-run] [--skills list]
   orchestra models opencode --global [--kit path] [--dry-run]
   orchestra plugin install opencode-subagent-sidebar --global [--kit path] [--dry-run]
-  orchestra update
+  orchestra update [--verbose]
+  orchestra evaluate [--project name] [--since YYYY-MM-DD] [--max-over percent]
   orchestra version
 
 Commands:
+  evaluate            estimate Claude Code cost per agent from the local
+                      transcripts under ~/.claude/projects (read-only, API
+                      list prices) and check builder's share of requests over
+                      100k; exit 0 pass, 1 fail or error, 2 nothing to judge
+                      or usage error
   validate            validate the kit's schemas and cross-references
   install opencode    install the kit's fixed roles and starter skills into
                       OpenCode V2 global configuration only (never project
@@ -103,7 +109,7 @@ Commands:
                       and update as terminal prompt flows over the exact
                       handlers the direct commands run; a real terminal is
                       required
-  models opencode     change ONLY the model of the seven globally installed,
+  models opencode     change ONLY the model of the eight globally installed,
                       agentsync-managed OpenCode agents; nothing else is
                       touched
   plugin install      install one named plugin into OpenCode V2 global
@@ -236,6 +242,13 @@ Flags (interactive):
   (none)              every flow renders its own terminal prompts; a run
                       without an interactive terminal fails closed
 
+Flags (update):
+  --verbose           print the progress phases and the full detail
+                      lines — paths, the command link, every notice;
+                      the default prints one short summary line plus
+                      only the notes that need your attention, and
+                      errors always keep their actionable reasons
+
 Model choices (install opencode / models opencode):
   - No default or inherited model is ever written. Who gets prompted:
     install prompts only NEW agents — the fixed roles whose global
@@ -245,7 +258,7 @@ Model choices (install opencode / models opencode):
     composed), and an existing file without a valid model line refuses
     the run rather than being silently overwritten. With no new agents,
     install prompts nothing and runs non-interactively. models prompts
-    all seven fixed agents: it is a model-only update, so every agent
+    all eight fixed agents: it is a model-only update, so every agent
     gets an explicit new choice.
   - The documented ` + "`opencode models`" + ` command is invoked to list your available
     models (no undocumented flags are passed; there is no documented --json).
@@ -260,13 +273,13 @@ Model choices (install opencode / models opencode):
 Install behavior (opencode):
   - The kit is re-validated first; an invalid kit installs nothing.
   - Fixed roles maestro, ranger, designer, builder, scout, researcher,
-    validator become
+    validator, sentinel become
     global agents (~/.config/opencode/agents/<id>.md) — researcher as a
     primary agent you select explicitly, with default_agent still naming
     maestro for sessions that have not chosen one; starter skills
     context-task, commit-pr, react, python, go, web-research,
     docs-research, papers-research, project-docs, project-init,
-    no-ai-slop are
+    no-ai-slop, security-api, security-web, security-mcp are
     copied as global skill assets. commit-pr, the task-scoped Git
     and pull-request workflow skill, is granted to the maestro
     alone — per the run's selection, and applied only for the
@@ -347,10 +360,11 @@ Install behavior (opencode):
 Install behavior (claude):
   - The kit is re-validated first; an invalid kit installs nothing.
   - Fixed roles maestro, ranger, designer, builder, scout, researcher,
-    validator become user-level Claude Code agents (~/.claude/agents/<id>.md) with
-    standard Claude Code frontmatter: name, description, model
-    "inherit", and — for the six non-maestro agents — a tools
-    allowlist (ranger/designer: Read, Grep, Glob; builder: Read, Grep,
+    validator, sentinel become user-level Claude Code agents
+    (~/.claude/agents/<id>.md) with standard Claude Code frontmatter:
+    name, description, model
+    "inherit", and — for the seven non-maestro agents — a tools
+    allowlist (ranger/designer/sentinel: Read, Grep, Glob; builder: Read, Grep,
     Glob, Edit, Write, Bash, Skill — Bash for the approval-gated,
     filesystem-only shell, and Skill, Claude Code's skill-invocation
     tool, for on-demand skill use: both conditional availability
@@ -392,7 +406,7 @@ Install behavior (claude):
     duplicate definition) and the kit's agent is written, leaving
     exactly one definition of the name. An entry whose identity
     cannot be read safely (unreadable, malformed, no name, or a
-    symlink) skips EVERY agent — which of the seven names it defines
+    symlink) skips EVERY agent — which of the eight names it defines
     is unknowable, so no name is claimed — and a mapped name defined
     at multiple paths skips only that agent. Skip messages quote no
     file content. The scan is conditional on a safe anchor: when the
@@ -437,9 +451,10 @@ Install behavior (claude):
     itself; its generated file says so.
   - Starter skills context-task, commit-pr, web-research,
     docs-research, papers-research, react, python, go, the
-    user-supplied project-docs, the kit-authored project-init, and
-    the upstream no-ai-slop writing skill are copied into
-    ~/.claude/skills/<id>/ — the same eleven starter skills the
+    user-supplied project-docs, the kit-authored project-init, the
+    upstream no-ai-slop writing skill, and the three security
+    skills security-api, security-web, security-mcp are copied into
+    ~/.claude/skills/<id>/ — the same fourteen starter skills the
     opencode install above copies, references/ subdirectory included.
     No generated agent's skills field preloads project-docs,
     project-init, or no-ai-slop, and a kit role that references any
@@ -447,7 +462,7 @@ Install behavior (claude):
     them by name in a session, and project-docs's suggested eval and
     OKF-validator runs stay with the user, per the operator rule
     that validation belongs to the user. ranger,
-    designer, scout, and validator cannot invoke them as skills
+    designer, scout, validator, and sentinel cannot invoke them as skills
     (no skill-invocation tool; the files stay readable as plain
     text). maestro retains the skill-invocation tool and can invoke
     any installed skill — context-task and commit-pr, per the run's
@@ -517,7 +532,7 @@ Install behavior (claude):
     whole skill tree.
 
 Models behavior:
-  - Only the ` + "`model`" + ` frontmatter line of the seven installed agents changes;
+  - Only the ` + "`model`" + ` frontmatter line of the eight installed agents changes;
     the global config, skills, and every other file are untouched.
   - An agent file that is missing, was edited by hand or by another tool, or
     drifted because the kit changed since install, refuses the update —
@@ -617,8 +632,17 @@ Update behavior (update):
     confirmed working. No shell configuration file is ever edited;
     when ~/.local/bin is missing from PATH the export line is printed
     for the user to add themselves.
-  - update takes no flags and needs no kit source, so it works from a
-    public checkout via: go run ./cmd/agentsync update
+  - Output is quiet by default: one short summary line on success or
+    already-up-to-date, plus only the notes that need your attention —
+    a kept previous bundle (in a short actionable form), a missing
+    ~/.local/bin on PATH, a cleanup warning — while errors always keep
+    their actionable refusal reasons. --verbose adds the progress
+    phases, the installed paths, the command-link details, and every
+    notice in full; the interactive menu renders the same run as a
+    spinner animation with no technical log lines at all.
+  - update accepts only the --verbose flag and needs no kit source,
+    so it works from a public checkout via:
+    go run ./cmd/agentsync update [--verbose]
   - Exit codes: 0 success (including already up to date), 1 any
     failure or safety refusal, 2 usage error.
 
@@ -676,6 +700,8 @@ override is honored.
 func main() {
 	args := commandArgs(os.Args[1:])
 	switch args[0] {
+	case "evaluate":
+		os.Exit(runEvaluate(args[1:]))
 	case "validate":
 		os.Exit(runValidate(args[1:]))
 	case "install":
@@ -699,7 +725,7 @@ func main() {
 	case "help", "-h", "--help":
 		fmt.Print(usageText)
 	default:
-		fmt.Fprintf(os.Stderr, "orchestra: unknown command %q; supported commands are: validate, install, interactive, models, plugin, uninstall, update, version\n\n", args[0])
+		fmt.Fprintf(os.Stderr, "orchestra: unknown command %q; supported commands are: validate, install, interactive, models, plugin, uninstall, update, evaluate, version\n\n", args[0])
 		fmt.Fprint(os.Stderr, usageText)
 		os.Exit(2)
 	}
@@ -831,71 +857,171 @@ func runValidate(args []string) int {
 	return 1
 }
 
-func runUpdate(args []string) int {
+// updateFlags parses "orchestra update"'s only flag. Split from
+// runUpdate so the grammar is pinnable without running the updater:
+// --verbose (or --verbose=true) is accepted, anything else — an
+// unknown flag or a positional argument — is a usage error; a truly
+// malformed flag list still exits 2 from the flagset's ExitOnError
+// before this function can return.
+func updateFlags(args []string) (verbose bool, usageErr error) {
 	fs := flag.NewFlagSet("update", flag.ExitOnError)
-
+	verboseFlag := fs.Bool("verbose", false, "print the progress phases and the full detail lines; the default is a short summary plus only the notes that need your attention")
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 {
-		fmt.Fprintf(os.Stderr, "orchestra update: unexpected argument %q\n", fs.Arg(0))
-		return 2
+		return false, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
-	return updateCore()
+	return *verboseFlag, nil
 }
 
-func updateCore() int {
+func runUpdate(args []string) int {
+	verbose, err := updateFlags(args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "orchestra update: %v\n", err)
+		return 2
+	}
+	return updateCore(verbose)
+}
+
+func updateCore(verbose bool) int {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "orchestra update: the home directory cannot be determined: %v\n", err)
 		return 1
 	}
-	res, err := orchestraupdate.Run(orchestraupdate.Options{
+	opts := orchestraupdate.Options{
 		Home: home,
 		Path: os.Getenv("PATH"),
-	})
+	}
+	if verbose {
+		fmt.Println("checking for updates...")
+		opts.OnPhase = updateVerbosePhase
+	}
+	res, err := orchestraupdate.Run(opts)
 	if err != nil {
 		printUpdateError(err)
 		return 1
 	}
-	printUpdateResult(res)
+	printUpdateResult(res, verbose)
 	return 0
 }
 
-func printUpdateError(err error) {
-	switch typed := err.(type) {
-	case *orchestraupdate.KitInvalidError:
-		fmt.Fprintf(os.Stderr, "orchestra update: %s\n", typed.Error())
-		for _, problem := range typed.Problems {
-			fmt.Fprintf(os.Stderr, "  - %v\n", problem)
-		}
-	case *orchestraupdate.RefusedError:
-		fmt.Fprintf(os.Stderr, "orchestra update: %s\n", typed.Error())
-		for _, reason := range typed.Reasons {
-			fmt.Fprintf(os.Stderr, "  - %s\n", reason)
-		}
-	default:
-		fmt.Fprintf(os.Stderr, "orchestra update: %v\n", err)
+// updateVerbosePhaseLine renders one updater phase as a --verbose log
+// line; phases with no line of their own render nothing. Pure so the
+// vocabulary is pinnable without running the updater.
+func updateVerbosePhaseLine(p orchestraupdate.Phase) string {
+	switch p {
+	case orchestraupdate.PhaseDownloading:
+		return "downloading the release bundle...\n"
+	case orchestraupdate.PhaseInstalling:
+		return "installing the update...\n"
 	}
+	return ""
 }
 
-func printUpdateResult(res *orchestraupdate.Result) {
+// updateVerbosePhase prints one updater phase as a --verbose log line;
+// the quiet default renders nothing while the run works. The initial
+// checking phase prints before Run begins, so the callback only
+// carries the transitions after it.
+func updateVerbosePhase(p orchestraupdate.Phase) {
+	fmt.Print(updateVerbosePhaseLine(p))
+}
+
+func printUpdateError(err error) {
+	fmt.Fprint(os.Stderr, updateErrorText(err))
+}
+
+// updateErrorText renders an update failure readably. Pure on
+// purpose: the direct command prints it to stderr, and the
+// interactive menu prints the same text through the UI's writer so
+// nothing interleaves — one renderer, two streams. The refusal
+// reasons and kit problems stay in full in every mode, because they
+// are the actionable part of the error.
+func updateErrorText(err error) string {
+	var b strings.Builder
+	switch typed := err.(type) {
+	case *orchestraupdate.KitInvalidError:
+		fmt.Fprintf(&b, "orchestra update: %s\n", typed.Error())
+		for _, problem := range typed.Problems {
+			fmt.Fprintf(&b, "  - %v\n", problem)
+		}
+	case *orchestraupdate.RefusedError:
+		fmt.Fprintf(&b, "orchestra update: %s\n", typed.Error())
+		for _, reason := range typed.Reasons {
+			fmt.Fprintf(&b, "  - %s\n", reason)
+		}
+	default:
+		fmt.Fprintf(&b, "orchestra update: %v\n", err)
+	}
+	return b.String()
+}
+
+func printUpdateResult(res *orchestraupdate.Result, verbose bool) {
+	if verbose {
+		fmt.Print(updateVerboseText(res))
+		return
+	}
+	fmt.Print(updateQuietText(res))
+}
+
+// updateQuietText is the default result rendering: one short summary
+// line plus only the notes that need the user's attention — the kept
+// previous bundle in a short actionable form (the updater's full
+// notice is verbose-only), every other notice, and the PATH export
+// line when ~/.local/bin is missing. Installed paths and command-link
+// details are --verbose-only.
+func updateQuietText(res *orchestraupdate.Result) string {
+	var b strings.Builder
 	if res.Already {
-		fmt.Printf("orchestra %s is already up to date at %s (link: %s)\n", res.Tag, res.BundleDir, res.LinkPath)
+		fmt.Fprintf(&b, "orchestra %s is already up to date\n", res.Tag)
 	} else {
-		fmt.Printf("orchestra %s installed at %s\n", res.Tag, res.BundleDir)
+		fmt.Fprintf(&b, "orchestra %s installed\n", res.Tag)
 	}
-	if res.LinkCreated {
-		fmt.Printf("command link created: %s -> %s\n", res.LinkPath, res.LinkTarget)
-	}
-	if res.LinkSwapped {
-		fmt.Printf("command link switched: %s -> %s\n", res.LinkPath, res.LinkTarget)
+	if res.OldBundleDir != "" && res.OldBundleDir != res.BundleDir {
+		fmt.Fprintf(&b, "note: the previous bundle %s was kept — this updater never deletes it; once the new version runs, remove the old directory yourself if you no longer want it\n", res.OldBundleDir)
 	}
 	for _, notice := range res.Notices {
-		fmt.Printf("note: %s\n", notice)
+		if strings.HasPrefix(notice, orchestraupdate.RetentionNoticePrefix) {
+			continue // rendered above in the short actionable form
+		}
+		fmt.Fprintf(&b, "note: %s\n", notice)
 	}
-	if res.PathMissing {
-		linkDir := filepath.Dir(res.LinkPath)
-		fmt.Printf("note: %s is not on your PATH; add it yourself, for example in your shell profile: export PATH=\"%s:$PATH\"\n", linkDir, linkDir)
+	appendUpdatePathNote(&b, res)
+	return b.String()
+}
+
+// updateVerboseText is the --verbose result rendering: every detail
+// line the updater reports — the installed path, the command-link
+// state, and every notice in full, exactly as before the quiet
+// default existed.
+func updateVerboseText(res *orchestraupdate.Result) string {
+	var b strings.Builder
+	if res.Already {
+		fmt.Fprintf(&b, "orchestra %s is already up to date at %s (link: %s)\n", res.Tag, res.BundleDir, res.LinkPath)
+	} else {
+		fmt.Fprintf(&b, "orchestra %s installed at %s\n", res.Tag, res.BundleDir)
 	}
+	if res.LinkCreated {
+		fmt.Fprintf(&b, "command link created: %s -> %s\n", res.LinkPath, res.LinkTarget)
+	}
+	if res.LinkSwapped {
+		fmt.Fprintf(&b, "command link switched: %s -> %s\n", res.LinkPath, res.LinkTarget)
+	}
+	for _, notice := range res.Notices {
+		fmt.Fprintf(&b, "note: %s\n", notice)
+	}
+	appendUpdatePathNote(&b, res)
+	return b.String()
+}
+
+// appendUpdatePathNote keeps the PATH warning in BOTH renderings: a
+// missing ~/.local/bin leaves the installed command unusable until
+// the user acts, so the quiet default never drops it.
+func appendUpdatePathNote(b *strings.Builder, res *orchestraupdate.Result) {
+	if !res.PathMissing {
+		return
+	}
+	linkDir := filepath.Dir(res.LinkPath)
+	fmt.Fprintf(b, "note: %s is not on your PATH; add it yourself, for example in your shell profile: export PATH=\"%s:$PATH\"\n", linkDir, linkDir)
 }
 
 func runInstall(args []string) int {
@@ -970,7 +1096,7 @@ func runInstallClaude(args []string) int {
 	if code != 0 {
 		return code
 	}
-	return claudeInstallCore(kitRoot, globalRoot, *dryRun, sel)
+	return claudeInstallCore(kitRoot, globalRoot, *dryRun, false, sel)
 }
 
 func claudeSetup(kitPath string) (kitRoot, globalRoot string, code int) {
@@ -992,7 +1118,7 @@ func claudeSetup(kitPath string) (kitRoot, globalRoot string, code int) {
 	return kitRoot, globalRoot, 0
 }
 
-func claudeInstallCore(kitRoot, globalRoot string, dryRun bool, sel *skillselection.Selection) int {
+func claudeInstallCore(kitRoot, globalRoot string, dryRun, menu bool, sel *skillselection.Selection) int {
 	projectDir, _ := os.Getwd()
 	res, err := claudeinstall.Run(claudeinstall.Options{
 		KitRoot:    kitRoot,
@@ -1006,19 +1132,32 @@ func claudeInstallCore(kitRoot, globalRoot string, dryRun bool, sel *skillselect
 		return 1
 	}
 
-	fmt.Println(res.Plan.Describe())
 	if res.DryRun {
+		if menu {
+			claudePreview(res.Plan)
+			printWarnings(res.Plan.Warnings)
+		} else {
+			fmt.Println(res.Plan.Describe())
+		}
 		fmt.Println("dry-run: nothing was written")
 		if !res.Plan.Complete() {
 			fmt.Println("a real run from this exact state would be PARTIAL / INCOMPLETE: the SKIPPED items above would be left untouched (best-effort policy, exit 0 — never reported as complete)")
 		}
 		return 0
 	}
-	for _, path := range res.Written {
-		fmt.Printf("wrote %s\n", path)
-	}
-	for _, path := range res.Backups {
-		fmt.Printf("backup kept at %s\n", path)
+	printCounts(len(res.Written), len(res.Backups), globalRoot)
+	if !menu {
+		printWarnings(res.Plan.Warnings)
+		for _, a := range res.Plan.Agents {
+			if a.Skipped() {
+				fmt.Printf("SKIPPED agent %s: %s\n", a.ID, a.Reason)
+			}
+		}
+		for _, s := range res.Plan.Skills {
+			if s.Selected && s.Skipped() {
+				fmt.Printf("SKIPPED skill %s: %s\n", s.ID, s.Reason)
+			}
+		}
 	}
 	if res.Plan.Complete() {
 		fmt.Println("install complete: Claude Code user-level configuration now serves the kit")
@@ -1182,7 +1321,7 @@ func installOrModels(command, kitPath string, dryRun bool, sel *skillselection.S
 		fmt.Fprintf(os.Stderr, "orchestra %s opencode: %v\n", command, err)
 		return 1
 	}
-	return installOpencodeCore(kitRoot, globalRoot, dryRun, models, sel)
+	return installOpencodeCore(kitRoot, globalRoot, dryRun, false, models, sel)
 }
 
 func opencodeSetup(command, kitPath string) (kitRoot, globalRoot string, code int) {
@@ -1228,7 +1367,7 @@ func modelsOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[stri
 	return 0
 }
 
-func installOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[string]string, sel *skillselection.Selection) int {
+func installOpencodeCore(kitRoot, globalRoot string, dryRun, menu bool, models map[string]string, sel *skillselection.Selection) int {
 	projectDir, _ := os.Getwd()
 	res, err := opencodeinstall.Run(opencodeinstall.Options{
 		KitRoot:    kitRoot,
@@ -1243,22 +1382,23 @@ func installOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[str
 		return 1
 	}
 
-	fmt.Println(res.Plan.Describe())
 	if res.DryRun {
+		if menu {
+			opencodePreview(res.Plan)
+			printWarnings(res.Plan.Warnings)
+		} else {
+			fmt.Println(res.Plan.Describe())
+		}
 		fmt.Println("dry-run: nothing was written")
 		return 0
 	}
-	for _, path := range res.Replaced {
-		fmt.Printf("replaced %s\n", path)
-	}
-	for _, path := range res.Written {
-		fmt.Printf("wrote %s\n", path)
-	}
-	for _, path := range res.AgentBackupPaths {
-		fmt.Printf("backup kept at %s\n", path)
-	}
+	backups := len(res.AgentBackupPaths)
 	if res.BackupPath != "" {
-		fmt.Printf("backup kept at %s\n", res.BackupPath)
+		backups++
+	}
+	printCounts(len(res.Written)+len(res.Replaced), backups, globalRoot)
+	if !menu {
+		printWarnings(res.Plan.Warnings)
 	}
 	fmt.Println("install complete: OpenCode V2 global configuration now serves the kit")
 	return 0

@@ -41,7 +41,7 @@ unlisted model ID through either surface.
 
 ## The direct commands (plain prompts, unchanged)
 
-- **`models opencode --global`** prompts **all seven** fixed
+- **`models opencode --global`** prompts **all eight** fixed
   agents, every run — a deliberate model-only UX: since the only
   thing this command changes is the model line, every agent gets an
   explicit new choice. Each prompt shows the numbered catalog; you
@@ -91,8 +91,8 @@ unlisted model ID through either surface.
 
 ## Cases (the actual user flows)
 
-1. **Fresh OpenCode install (no agents on disk).** Direct: seven
-   prompts. Menu: multiselect all seven (or cancel), one select
+1. **Fresh OpenCode install (no agents on disk).** Direct: eight
+   prompts. Menu: multiselect all eight (or cancel), one select
    per agent, review, preview, apply.
 2. **Partial state (some agents installed).** Only the missing
    agents are offered anywhere; each existing file keeps its own
@@ -100,7 +100,7 @@ unlisted model ID through either surface.
 3. **Nothing new.** Install prompts nothing; the direct command
    completes non-interactively, and the menu proceeds with an
    empty map and no prompts.
-4. **Models with all seven installed.** Direct: seven prompts.
+4. **Models with all eight installed.** Direct: eight prompts.
    Menu: pick the subset to change; the rest keep their current
    models — **including a model that no longer appears in the
    current catalog listing**, because the kept value is the file's

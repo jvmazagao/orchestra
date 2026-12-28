@@ -26,10 +26,11 @@ commands yourself.
   `.opencode/` configuration; a project directory is only read, to warn
   about overrides (see below).
 - **A fixed mapping, not a generator.** The installer composes exactly
-  seven kit roles into seven OpenCode agents, and copies the selected
-  starter skills from the fixed eleven-skill catalog (`context-task`,
+  eight kit roles into eight OpenCode agents, and copies the selected
+  starter skills from the fixed fourteen-skill catalog (`context-task`,
   `commit-pr`, `react`, `python`, `go`, `web-research`, `docs-research`,
-  `papers-research`, `project-docs`, `project-init`, `no-ai-slop`).
+  `papers-research`, `project-docs`, `project-init`, `no-ai-slop`,
+  `security-api`, `security-web`, `security-mcp`).
   It does not expose a flag to rename an agent or add extra skills;
   the one selection
   surface — the `--skills` flag and the guided menu's prompt — is
@@ -58,7 +59,7 @@ commands yourself.
 - **Refuses on conflict instead of guessing.** If the existing global
   state is ambiguous or unsafe, the run is refused before anything is
   written. Existing assets follow fixed, user-confirmed rules instead
-  of guesses: each of the seven global `agents/<id>.md` files is composed
+  of guesses: each of the eight global `agents/<id>.md` files is composed
   under its own existing model line and compared against the fresh
   composition — a byte-identical file is a
   true no-op, and a different regular file is REPLACED after a unique
@@ -102,7 +103,7 @@ commands yourself.
   other than the file this command manages, so the run refuses rather
   than rewriting a file OpenCode might not even use.
 
-## The seven agents and eleven skills
+## The eight agents and fourteen skills
 
 The role → agent mapping is fixed in `internal/opencodeinstall/rolespec.go`:
 
@@ -111,9 +112,10 @@ The role → agent mapping is fixed in `internal/opencodeinstall/rolespec.go`:
 | `roles/maestro.md` | `maestro` | `primary` | `context-task`, `commit-pr` |
 | `roles/ranger.md` | `ranger` | `subagent` | none |
 | `roles/designer.md` | `designer` | `subagent` | none |
-| `roles/builder.md` | `builder` | `subagent` | `react`, `python`, `go`, `no-ai-slop` |
+| `roles/builder.md` | `builder` | `subagent` | `react`, `python`, `go`, `no-ai-slop`, `security-api`, `security-web`, `security-mcp` |
 | `roles/scout.md` | `scout` | `subagent` | none |
 | `roles/validator.md` | `validator` | `subagent` | none |
+| `roles/sentinel.md` | `sentinel` | `subagent` | `security-api`, `security-web`, `security-mcp` |
 | `roles/researcher.md` | `researcher` | `primary` | `web-research`, `docs-research`, `papers-research` |
 
 `researcher` is composed as a **primary** agent — the kit's
@@ -185,10 +187,11 @@ per call, and validation belongs to the user everywhere. The
 operator-facing runbook is
 [commit-pr-runbook.md](commit-pr-runbook.md).
 
-Agents are written to `<global root>/agents/<id>.md`. The eleven
+Agents are written to `<global root>/agents/<id>.md`. The fourteen
 starter skills (`context-task`, `commit-pr`, `react`,
 `python`, `go`, `web-research`, `docs-research`, `papers-research`,
-`project-docs`, `project-init`, `no-ai-slop`) are copied
+`project-docs`, `project-init`, `no-ai-slop`, `security-api`,
+`security-web`, `security-mcp`) are copied
 file-by-file from `skills/<id>/` in the kit into `<global
 root>/skills/<id>/`; symlinks inside a skill directory are refused
 rather than followed. A role that references a skill outside its
@@ -275,7 +278,7 @@ exactly what the real install will do.
 
 ### The model prompt
 
-`models opencode` prompts for every one of the seven agents; `install
+`models opencode` prompts for every one of the eight agents; `install
 opencode` first inspects, read-only, which global agent files already
 exist — announcing each existing agent's preserved model — and then
 prompts for exactly the agents that are new. On a fresh install every
@@ -507,7 +510,7 @@ permissions at runtime; and the policy decisions above (who gets
 `allow`/`ask`/`deny` on what) are this kit's own design choice, not
 something OpenCode validates or agrees with independently.
 
-**If any of the seven global agent files already exists, it is not a
+**If any of the eight global agent files already exists, it is not a
 conflict — and it is never silently overwritten either.** The model
 line in each existing `agents/<id>.md` is the one field an install
 preserves: the installer composes its generated content for every role
@@ -538,7 +541,7 @@ and without ever quoting the file's content:
   mode, or bytes changed after it was read — fails closed before the
   backup or the replacement touches anything; rerun the command.
 
-This is the fixed, user-confirmed rule for every one of the seven agent
+This is the fixed, user-confirmed rule for every one of the eight agent
 assets ("when an agent file already exists, replace it"), and it adds
 no extra prompt: only new agents are prompted, and an existing agent's
 model is never asked for and never overwritten. A legacy V1
@@ -572,7 +575,7 @@ move the file aside yourself before installing.
 **If a starter skill directory already exists, it is preserved
 untouched.** The installer never reads, compares, or overwrites an
 existing skill's contents — only a missing starter skill is created,
-and the rule covers all eleven starter skills, `project-docs`,
+and the rule covers all fourteen starter skills, `project-docs`,
 `project-init`, and `no-ai-slop` included. A skill directory the catalog no longer names —
 one left by an older kit — is likewise never read or removed by this
 command; the generated agents stop granting it, which narrows what
@@ -617,7 +620,7 @@ unknown to this installer, is preserved.
 
 - All new files are created exclusively (`O_EXCL`) — the installer
   never overwrites a file it did not itself just create, except for
-  the planned replacements below: any of the seven existing global agent
+  the planned replacements below: any of the eight existing global agent
   files whose content differs from what this run generates (an
   old-layout file included, per the migration rule above), and an
   existing global config whose `default_agent` it replaces. An
@@ -649,14 +652,14 @@ nothing is written unless the whole plan is clean. Conflicts include:
   `agents/<id>.md` files are not conflicts — they follow the
   backup-first replacement rule above.
 - A symbolic link, a non-regular entry, or an unreadable file at any
-  of the seven `agents/<id>.md` targets.
+  of the eight `agents/<id>.md` targets.
 - A symbolic link, a regular file, or any other non-directory entry at
   a starter skill path (`skills/<id>`). A real existing skill directory
   is not a conflict — it is preserved untouched.
 - Both `opencode.json` and `opencode.jsonc` present at once — the
   installer refuses to guess which one OpenCode actually reads.
 - The global config's `agents` object, or its legacy singular `agent`
-  object, already defining one of the seven fixed IDs.
+  object, already defining one of the eight fixed IDs.
 - The global root, its `agents` directory, or its `skills` directory
   being a symlink or an existing non-directory.
 
@@ -684,7 +687,7 @@ configuration you still want:
 - **Project-level overrides.** If you run the install from inside a
   project directory, the installer reads (never writes) that
   project's `.opencode/agents/<id>.md` files and `opencode.json(c)`,
-  and warns when one of the seven fixed IDs is already defined there —
+  and warns when one of the eight fixed IDs is already defined there —
   a project-level agent of the same ID overrides the global one for
   sessions started in that project. This repository is itself an
   example: `.opencode/agents/maestro.md` is a hand-written, pre-
@@ -718,7 +721,7 @@ Until you package the CLI locally, the same commands run in source
 form from a kit checkout: `go run ./cmd/agentsync models opencode
 --global [--kit path] [--dry-run]`.
 
-This prompts for a new model choice for all seven agents the same way a
+This prompts for a new model choice for all eight agents the same way a
 fresh install does, then changes **only the `model` frontmatter line**
 of each installed, agentsync-managed agent file. The global config,
 skills, and every other file are untouched, and an agent whose model

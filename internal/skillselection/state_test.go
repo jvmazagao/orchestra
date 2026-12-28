@@ -270,7 +270,7 @@ func TestSelectionSummaryLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := SelectionSummary(sel)
-	if got != "2 of 11 starter skills selected: context-task, react" {
+	if got != "2 of 14 starter skills selected: context-task, react" {
 		t.Fatalf("summary %q is not the canonical rendering", got)
 	}
 }
