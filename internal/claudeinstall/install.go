@@ -10,9 +10,10 @@
 //   - The kit is re-validated (agentkit/internal/kit) before anything
 //     else; an invalid kit installs nothing. The installer composes a
 //     FIXED mapping: eight roles (maestro, ranger, designer, builder,
-//     scout, researcher, validator, sentinel) and thirteen starter skills
+//     scout, researcher, validator, sentinel) and fourteen starter skills
 //     (context-task, commit-pr, react, python, go, web-research,
-//     docs-research, papers-research, project-docs, no-ai-slop). A
+//     docs-research, papers-research, project-docs, project-init,
+//     no-ai-slop, security-api, security-web, security-mcp). A
 //     role that references a skill outside its mapped set fails the
 //     install instead of being silently dropped or granted. That
 //     mapping is a prerequisite, not a best-effort surface: a kit
@@ -22,7 +23,7 @@
 //     effort, do not fail"): a safe, cleanly identified collision is
 //     backed up and replaced; an unsafe or ambiguous one is skipped
 //     and left untouched, with the reason reported per item. The run
-//     reports complete only when all eight agents and all thirteen skills
+//     reports complete only when all eight agents and all fourteen skills
 //     were written and verified; otherwise it reports PARTIAL /
 //     INCOMPLETE with the installed and skipped lists — and still
 //     exits 0, per that same user choice.
@@ -261,6 +262,7 @@ const (
 	SkillDocsResearch   = "docs-research"
 	SkillPapersResearch = "papers-research"
 	SkillProjectDocs    = "project-docs"
+	SkillProjectInit    = "project-init"
 	SkillNoAISlop       = "no-ai-slop"
 	SkillSecurityAPI    = "security-api"
 	SkillSecurityWeb    = "security-web"
@@ -329,7 +331,7 @@ var fixedRoles = []roleSpec{
 	{id: RoleSentinel, tools: toolsReadOnly},
 }
 
-var starterSkills = []string{SkillContextTask, SkillCommitPR, SkillReact, SkillPython, SkillGo, SkillWebResearch, SkillDocsResearch, SkillPapersResearch, SkillProjectDocs, SkillNoAISlop, SkillSecurityAPI, SkillSecurityWeb, SkillSecurityMCP}
+var starterSkills = []string{SkillContextTask, SkillCommitPR, SkillReact, SkillPython, SkillGo, SkillWebResearch, SkillDocsResearch, SkillPapersResearch, SkillProjectDocs, SkillProjectInit, SkillNoAISlop, SkillSecurityAPI, SkillSecurityWeb, SkillSecurityMCP}
 
 func GlobalRoot(home string) (string, error) {
 	if home == "" {

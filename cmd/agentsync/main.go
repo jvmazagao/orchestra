@@ -273,23 +273,26 @@ Model choices (install opencode / models opencode):
 Install behavior (opencode):
   - The kit is re-validated first; an invalid kit installs nothing.
   - Fixed roles maestro, ranger, designer, builder, scout, researcher,
-    validator become
+    validator, sentinel become
     global agents (~/.config/opencode/agents/<id>.md) — researcher as a
     primary agent you select explicitly, with default_agent still naming
     maestro for sessions that have not chosen one; starter skills
     context-task, commit-pr, react, python, go, web-research,
-    docs-research, papers-research, project-docs, no-ai-slop are
+    docs-research, papers-research, project-docs, project-init,
+    no-ai-slop, security-api, security-web, security-mcp are
     copied as global skill assets. commit-pr, the task-scoped Git
     and pull-request workflow skill, is granted to the maestro
     alone — per the run's selection, and applied only for the
     task whose branch, commit, or pull request the user explicitly
     requests.
-    project-docs, the user-supplied OKF documentation skill, backs no
-    role: no generated agent's skill allowlist grants it, a kit role
-    that references it fails the install, and the user opts in by
-    invoking it by name in a session; its suggested eval/validator
-    runs stay with the user, per the operator rule that validation
-    belongs to the user. no-ai-slop, the upstream writing skill that
+    project-docs, the user-supplied OKF documentation skill, and
+    project-init, the target-repository setup skill, back no role:
+    no generated agent's skill allowlist grants either, a kit role
+    that references either fails the install, and the user opts in
+    by invoking either by name in a session; project-docs's
+    suggested eval/validator runs stay with the user, per the
+    operator rule that validation belongs to the user.
+    no-ai-slop, the upstream writing skill that
     edits drafts into sharper, more human writing or detects AI-slop
     patterns without rewriting, backs the builder alone: the
     builder's skill allowlist grants it beside the stack skills, for
@@ -357,10 +360,11 @@ Install behavior (opencode):
 Install behavior (claude):
   - The kit is re-validated first; an invalid kit installs nothing.
   - Fixed roles maestro, ranger, designer, builder, scout, researcher,
-    validator become user-level Claude Code agents (~/.claude/agents/<id>.md) with
-    standard Claude Code frontmatter: name, description, model
-    "inherit", and — for the six non-maestro agents — a tools
-    allowlist (ranger/designer: Read, Grep, Glob; builder: Read, Grep,
+    validator, sentinel become user-level Claude Code agents
+    (~/.claude/agents/<id>.md) with standard Claude Code frontmatter:
+    name, description, model
+    "inherit", and — for the seven non-maestro agents — a tools
+    allowlist (ranger/designer/sentinel: Read, Grep, Glob; builder: Read, Grep,
     Glob, Edit, Write, Bash, Skill — Bash for the approval-gated,
     filesystem-only shell, and Skill, Claude Code's skill-invocation
     tool, for on-demand skill use: both conditional availability
@@ -446,17 +450,19 @@ Install behavior (claude):
     user-provided results instead of running the validation suite
     itself; its generated file says so.
   - Starter skills context-task, commit-pr, web-research,
-    docs-research, papers-research, react, python, go, the kit's
-    user-supplied project-docs, and the upstream no-ai-slop writing
-    skill are copied into ~/.claude/skills/<id>/ — the same thirteen
-    starter skills the opencode install above copies, references/
-    subdirectory included. No generated agent's skills field
-    preloads project-docs or no-ai-slop, and a kit role that
-    references either fails the install loudly; the user opts in by
-    invoking them by name in a session, and project-docs's
-    suggested eval and OKF-validator runs stay with the user, per
-    the operator rule that validation belongs to the user. ranger,
-    designer, scout, and validator cannot invoke them as skills
+    docs-research, papers-research, react, python, go, the
+    user-supplied project-docs, the kit-authored project-init, the
+    upstream no-ai-slop writing skill, and the three security
+    skills security-api, security-web, security-mcp are copied into
+    ~/.claude/skills/<id>/ — the same fourteen starter skills the
+    opencode install above copies, references/ subdirectory included.
+    No generated agent's skills field preloads project-docs,
+    project-init, or no-ai-slop, and a kit role that references any
+    of them fails the install loudly; the user opts in by invoking
+    them by name in a session, and project-docs's suggested eval and
+    OKF-validator runs stay with the user, per the operator rule
+    that validation belongs to the user. ranger,
+    designer, scout, validator, and sentinel cannot invoke them as skills
     (no skill-invocation tool; the files stay readable as plain
     text). maestro retains the skill-invocation tool and can invoke
     any installed skill — context-task and commit-pr, per the run's

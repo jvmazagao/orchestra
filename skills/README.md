@@ -88,6 +88,38 @@ running the project's evals and an OKF validator; the operator runs
 those suggestions — validation belongs to the user, and no composed
 agent executes evals, validators, builds, or tests.
 
+**project-init** (`skills/project-init/SKILL.md`): a kit-authored
+skill that prepares a new or existing **target repository** to work
+with Orchestra's installed agents. It confirms the repository root
+(inside the checkout), the stack, and the harness; discovers the
+commands the repository itself declares — read-only and bounded,
+distinguishing instruction files found from instructions the host
+actually loaded; and, after a human checkpoint approves the exact
+file plan (create-vs-edit for every file), writes the minimal local
+instructions: actual purpose, stack, working paths, declared
+commands, effective conventions, acceptance criteria, and
+boundaries. It preserves existing instruction files instead of
+overwriting them and never creates duplicative AGENTS.md/CLAUDE.md
+mirrors. It never scaffolds an application, never implements the
+project's product, never invents scripts or commands, and runs no
+checks, installations, or git operations — optional evals and
+runbooks are proposed only on request, with no guarantee that every
+repository gets executable tests. It reuses `project-docs`
+conventions only when that skill is actually granted/loaded for the
+session — distribution is not access — and otherwise stops to
+report the dependency or proposes an approved minimal role-only
+fallback. Like `project-docs`, it backs no role: both installers
+copy it as an opt-in starter skill, granted to no fixed role and
+never preloaded, refused loudly if a kit role tries to reference
+it, and invoked by name only where the session's own rules actually
+permit the invocation.
+
+Example: open a session inside the target repository and request
+project-init by name — "use project-init to prepare my
+React/TypeScript Pomodoro repo here: confirm the root and the
+stack, then show me the file plan before writing anything" — and
+approve the exact file plan at its checkpoint before any write.
+
 **no-ai-slop** (`skills/no-ai-slop/SKILL.md`): an upstream writing
 skill, not authored with the kit — it ships its own `eval.md` and
 `LICENSE`. It edits drafts into sharper, more human prose or flags
@@ -123,7 +155,7 @@ money).
 
 ## Adding more skills
 
-This kit ships the thirteen starter skills above. Additional skills may be added to `skills/<name>/SKILL.md` following this same schema and structure.
+This kit ships the fourteen starter skills above. Additional skills may be added to `skills/<name>/SKILL.md` following this same schema and structure.
 
 ## Role workflow this skill feeds (implemented role content, not a runtime mechanism)
 
@@ -218,24 +250,29 @@ each role's frontmatter only — it does not sequence roles, hand off a
 task between them, or select and attach a skill. See [Composition
 model](../docs/design/composition-model.md)
 §§1–2 and [Decisions](../docs/design/decisions.md) for the fuller,
-cross-referenced detail. Separately, the thirteen starter skills here
+cross-referenced detail. Separately, the fourteen starter skills here
 (`context-task`, `commit-pr`, `web-research`, `docs-research`,
 `papers-research`, `react`, `python`, `go`, `project-docs`,
-`no-ai-slop`) are also
+`project-init`, `no-ai-slop`, `security-api`, `security-web`,
+`security-mcp`) are also
 copied as global
 OpenCode skill assets by the opt-in installer documented in
 [docs/opencode-global-install.md](../docs/opencode-global-install.md); that
 installer copies these files verbatim and does not alter their
-content, `project-docs` is copied without any role grant — the user
-opts in by invoking it by name in a session — `commit-pr` is granted
+content, `project-docs` and `project-init` are copied without any
+role grant — the user opts in by invoking either by name in a
+session, which works only where the session's own rules actually
+permit the invocation — `commit-pr` is granted
 to the maestro alone, in maestro's skill allowlist, and `no-ai-slop` is
 granted to the builder alone, in the builder's skill allowlist for
 the writing tasks a task spec names. The Claude Code installer
 ([docs/claude-code-global-install.md](../docs/claude-code-global-install.md))
-copies the same thirteen skills, `project-docs` included — there
+copies the same fourteen skills, `project-docs` and `project-init`
+included — there
 `commit-pr` is preloaded for
-the maestro alone through the documented `skills` field, while `project-docs`
-and `no-ai-slop` arrive without any role grant or preload — and the
+the maestro alone through the documented `skills` field, while `project-docs`,
+`project-init`, and `no-ai-slop` arrive without any role grant or
+preload — and the
 builder's use of `no-ai-slop` there
 is behavioral, through its skill-invocation tool, never a frontmatter
 grant.

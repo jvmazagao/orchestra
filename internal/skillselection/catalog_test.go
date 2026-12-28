@@ -354,7 +354,7 @@ func TestTogglesCoverEverySelectableSkill(t *testing.T) {
 		"commit-pr",
 		"react", "python", "go",
 		"research",
-		"project-docs",
+		"project-docs", "project-init",
 		"no-ai-slop",
 		"security-api", "security-web", "security-mcp",
 	}
@@ -436,6 +436,49 @@ func TestResolveTogglesExpandsGroupsAndIndividuals(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantIDs(t, none, Mandatory)
+}
+
+func TestDocsSkillsSelectIndependently(t *testing.T) {
+	cat, err := LoadCatalog(writeStubKit(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	toggles := cat.Toggles()
+	var docsToggles []Toggle
+	for _, tg := range toggles {
+		if tg.Value == "project-docs" || tg.Value == "project-init" {
+			docsToggles = append(docsToggles, tg)
+		}
+	}
+	if len(docsToggles) != 2 {
+		t.Fatalf("the Docs group must expose one toggle per skill, got %d", len(docsToggles))
+	}
+	for _, tg := range docsToggles {
+		if !strings.HasPrefix(tg.Label, "Docs — ") {
+			t.Fatalf("toggle %q must lead with the Docs group label", tg.Label)
+		}
+		if len(tg.IDs) != 1 {
+			t.Fatalf("toggle %q must select exactly one skill, got %v", tg.Value, tg.IDs)
+		}
+	}
+
+	initOnly, err := ResolveToggles([]string{"project-init"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantIDs(t, initOnly, "context-task", "project-init")
+
+	docsOnly, err := ResolveToggles([]string{"project-docs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantIDs(t, docsOnly, "context-task", "project-docs")
+
+	both, err := ResolveToggles([]string{"project-docs", "project-init"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantIDs(t, both, "context-task", "project-docs", "project-init")
 }
 
 func TestResolveTogglesRejectsUnknownAndMandatoryValues(t *testing.T) {
