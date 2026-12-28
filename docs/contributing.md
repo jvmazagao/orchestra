@@ -402,7 +402,7 @@ are in [design/composition-model.md](design/composition-model.md)
 ### The installers, bounded honestly
 
 Both installers are opt-in and global-only; each composes the fixed
-seven roles and ten starter skills into one harness's own
+seven roles and eleven starter skills into one harness's own
 user-level configuration. The exact role/skill/permission mapping,
 conflict and warning semantics, prompts, backups, and rollback
 safety models are documented in
@@ -419,16 +419,17 @@ tests, or any wrapper that invokes them.
 
 ## The starter-skill catalog
 
-This kit ships ten starter skills. One — context-task — is
+This kit ships eleven starter skills. One — context-task — is
 mandatory in every install; the rest are selected per installation
 by the `--skills` flag or the guided menu's prompt, and the
 installers copy only the selection, `references/` subdirectories
 included. One fail-closed rule resolves a run: an explicit choice
 always wins and is the only thing ever recorded under the harness
 root's `.orchestra/skills-selection.json`; without one the saved
-selection applies; with neither, the legacy default of all
-ten keeps a stateless install byte-identical to the
-pre-selection output. The generated agents' skill grants and
+selection applies; with neither, the legacy default selects the
+whole current catalog. A saved selection never gains a skill the
+catalog added after it was recorded — adding one takes an explicit
+rerun naming it. The generated agents' skill grants and
 preloads narrow to the selection. A saved selection naming a starter
 skill retired from the catalog is the same refusal — no automatic
 migration exists; the recovery is an install rerun with an explicit
@@ -447,7 +448,7 @@ anything malformed fails the install instead of being misread
 marker prose is still being authored into the roles; its details
 stay with that work.
 
-The ten:
+The eleven:
 
 - **context-task** — assembles a bounded navigational brief for
   tasks requiring project-specific guidance; it is the single
@@ -490,6 +491,28 @@ The ten:
   fails both installs loudly. Its own text suggests running project
   evals and an OKF validator; the operator runs those — no composed
   agent executes evals or validators.
+- **project-init** — the kit-authored target-repository setup skill:
+  it prepares a new or existing repository to work with Orchestra's
+  installed agents — confirming the root (inside the checkout), the
+  stack, and the harness; discovering the repo's own declared
+  commands read-only, distinguishing instruction files found from
+  instructions the host actually loaded; and, after a human
+  checkpoint approves the exact file plan, writing the minimal
+  local instructions (purpose, stack, working paths, declared
+  commands, conventions, acceptance criteria, boundaries) while
+  preserving existing instruction files and never scaffolding the
+  app, running checks, installing anything, or touching git.
+  Optional evals and runbooks are proposed only on request — no
+  guarantee every repo gets executable tests — and project-docs
+  conventions are reused only when that skill is actually
+  granted/loaded for the session, else this skill stops to report
+  the dependency or proposes an approved minimal role-only
+  fallback. It is granted to no role and never preloaded: like
+  project-docs, both installers copy it as an opt-in starter skill
+  the user invokes by name in a session — an invocation works only
+  where the session's effective rules actually permit it, and the
+  generated OpenCode allowlists do not auto-grant it — and a kit
+  role that references it fails both installs loudly.
 - **no-ai-slop** — an upstream writing skill, not authored with the
   kit; it edits drafts into sharper, more human prose or flags
   AI-slop patterns without rewriting, and it backs the builder alone,
@@ -510,7 +533,7 @@ The ten:
 ## Implementation status
 
 Implemented today: validate-only kit tooling (`internal/kit`), the
-seven roles, the ten skills above, full neutral schema
+seven roles, the eleven skills above, full neutral schema
 documentation ([schemas/README.md](../schemas/README.md)), and the
 `orchestra` CLI in source
 ([`cmd/agentsync`](../cmd/agentsync/main.go)): `validate`, the

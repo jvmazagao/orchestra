@@ -25,12 +25,12 @@ yourself.
   warn about precedence (see below).
 - **A fixed mapping, not a generator.** The installer composes exactly
   seven kit roles into seven Claude Code agents, and copies the
-  selected starter skills from the fixed ten-skill catalog
+  selected starter skills from the fixed eleven-skill catalog
   (`context-task`, `commit-pr`, `react`, `python`, `go`,
   `web-research`, `docs-research`, `papers-research`, `project-docs`,
-  `no-ai-slop`) — it does not expose a flag to rename an agent or add
-  extra skills; the one selection surface is the documented `--skills`
-  flag and the guided menu
+  `project-init`, `no-ai-slop`) — it does not expose a flag to
+  rename an agent or add extra skills; the one selection surface
+  is the documented `--skills` flag and the guided menu
   ([cli/features/install.md](cli/features/install.md)). `commit-pr`,
   the kit-authored task-scoped Git and pull-request workflow skill,
   is preloaded for the maestro alone, an actual grant through the
@@ -47,7 +47,16 @@ yourself.
   [skills/README.md](../skills/README.md)) is copied for your own
   opt-in use — `references/` subdirectory included — and grants
   nothing: no fixed role lists it, nothing preloads it, and a kit
-  role that references it fails the install loudly. `no-ai-slop` is
+  role that references it fails the install loudly. The
+  kit-authored `project-init`, the target-repository setup skill
+  that prepares a new or existing repository for the installed
+  agents — confirming the root, stack, and harness, discovering
+  the repo's declared commands read-only, and writing the minimal
+  local instructions only after a human checkpoint approves the
+  exact file plan, preserving existing instruction files and
+  scaffolding no application — is copied for the same opt-in use,
+  granted to no role, preloaded nowhere, and refused just as
+  loudly if a kit role references it. `no-ai-slop` is
   an upstream writing skill that this install
   grants to no one through frontmatter and never preloads: the
   builder's tools line carries the skill-invocation tool as a
@@ -55,14 +64,14 @@ yourself.
   installed skill — and the builder's generated boundaries bound its
   use behaviorally, the writing skill only for the writing tasks the
   reconciled task spec names. (The OpenCode installer copies the
-  same ten skills the same way — there `commit-pr` is granted in
+  same eleven skills the same way — there `commit-pr` is granted in
   maestro's skill allowlist,
   and `no-ai-slop` is granted
   in the builder's skill allowlist; see
   [Installing into OpenCode](opencode-global-install.md).)
 - **Best effort against existing state, hard on the kit.** The fixed
   mapping is a prerequisite, not a best-effort surface: an invalid kit,
-  or a kit that cannot compose the seven roles and ten starter skills
+  or a kit that cannot compose the seven roles and eleven starter skills
   (a missing role, a missing starter skill, a symlinked skill source,
   a role granting a skill outside its mapped set), refuses the whole
   run before anything is written. Against EXISTING user-level state the
@@ -70,7 +79,7 @@ yourself.
   effort, do not fail"): a safe, cleanly identified collision is
   backed up and replaced; an unsafe or ambiguous one is skipped and
   left untouched with its reason reported per item. A run that wrote
-  and verified all seven agents and all ten skills reports
+  and verified all seven agents and all eleven skills reports
   "install complete"; anything else reports **PARTIAL / INCOMPLETE**
   with the installed and skipped lists — and still exits 0, per that
   same user choice. Failures DURING the writes are not best-effort:
@@ -141,7 +150,7 @@ yourself.
   skip and leave untouched), scanning agent identities read-only,
   and emitting warnings.
 
-## The seven agents and ten skills
+## The seven agents and eleven skills
 
 The role → agent mapping is fixed in `internal/claudeinstall/install.go`:
 
@@ -260,10 +269,10 @@ exactly five agents — maestro, scout, the researcher, the builder,
 and the validator (see
 "Validation belongs to the user" and the caveats below).
 
-Agents are written to `~/.claude/agents/<id>.md`. The ten
+Agents are written to `~/.claude/agents/<id>.md`. The eleven
 starter skills (`context-task`, `commit-pr`, `react`,
 `python`, `go`, `web-research`, `docs-research`, `papers-research`,
-`project-docs`, `no-ai-slop`) are
+`project-docs`, `project-init`, `no-ai-slop`) are
 copied file-by-file from `skills/<id>/` in the kit into
 `~/.claude/skills/<id>/`, including files nested in real
 subdirectories — `project-docs` arrives whole, its `references/`
@@ -285,9 +294,11 @@ misrepresented. The builder is no exception: its mapped set is
 empty under this installer, so a kit builder role that references
 `no-ai-slop` — or any other skill — in its frontmatter still
 refuses the install. That closed rule is what keeps
-`project-docs` ungranted: it is outside every role's mapped set,
-so a kit role referencing it refuses the install, and the user
-opts in by invoking it by name in a session. `no-ai-slop` is kept
+`project-docs` and `project-init` ungranted: each is outside
+every role's mapped set, so a kit role referencing either refuses
+the install, and the user opts in by invoking either by name in a
+session — an invocation that works only where that session's
+rules actually permit it. `no-ai-slop` is kept
 ungranted the same way — nothing preloads it and no frontmatter
 `skills` field lists it — and that refusal costs the builder
 nothing at runtime, because its use of the skill needs no
@@ -311,9 +322,14 @@ form from a kit checkout: `go run ./cmd/agentsync install claude
 
 `--skills` selects the starter skills explicitly (`all`, `none`, or a
 comma-separated list of ids) and is parsed before any saved selection
-is read; the command stays non-interactive throughout. A selection
-saved by an older kit that names a starter skill retired from the
-catalog refuses the no-flag install — the recovery is a rerun with an
+is read; the command stays non-interactive throughout. A saved
+selection never gains a skill the catalog later adds — a machine
+that saved its choice before `project-init` existed keeps that
+choice, and adding it takes a rerun with a `--skills` value naming
+it. With neither an explicit choice nor a saved selection, the
+default selects the whole current catalog. A selection saved by an
+older kit that names a starter skill retired from the catalog
+refuses the no-flag install — the recovery is a rerun with an
 explicit choice such as `--skills all`, previewed first with
 `--dry-run`. The full selection contract is
 [cli/features/install.md](cli/features/install.md).
@@ -475,9 +491,9 @@ validation steps: the kit's user-supplied `project-docs` skill, for
 example, suggests running the project's evals (its check mode) and an
 OKF validator (its checklist) — wherever that skill is in use, the
 operator runs those, and no installed agent executes them. (This
-installer copies `project-docs` as an ungranted, never-preloaded,
-opt-in-only starter skill; see "What this does and
-does not do".)
+installer copies `project-docs` and `project-init` as ungranted,
+never-preloaded, opt-in-only starter skills; see "What this does
+and does not do".)
 
 ## The guardrail policy — and exactly what it does and does not enforce
 

@@ -18,7 +18,7 @@ tags: [orchestra, cli, install, opencode, claude-code]
 
 Copies the kit's fixed roles (7: maestro, ranger, designer, builder,
 researcher, scout, validator) and the selected starter skills
-(ten in the catalog) into one harness's user-global
+(eleven in the catalog) into one harness's user-global
 configuration. `--global` is required and is
 the only scope — only user-global configuration is written; project
 definitions may be inspected read-only for override warnings but are
@@ -31,25 +31,30 @@ Both commands share the kit resolver and exit-code conventions
 
 ## Starter-skill selection
 
-Both commands compose the same fixed catalog of ten starter
+Both commands compose the same fixed catalog of eleven starter
 skills and resolve one selection the same way: the mandatory
 **context-task**, always installed and never a choice, plus five
 selectable groups — **Workflow**
 (commit-pr), **Stack** (react, python, go), **Research**
 (web-research, docs-research, papers-research — one indivisible
-group: all three or none), **Docs** (project-docs), and **Writing**
-(no-ai-slop). Skill prose, grants, and licenses live in the
+group: all three or none), **Docs** (project-docs, project-init —
+two independent skills, each its own toggle, never an all-or-none
+pair), and **Writing** (no-ai-slop). Skill prose, grants, and
+licenses live in the
 [contributing catalog](../../contributing.md#the-starter-skill-catalog).
 
 - **Resolution, fail-closed.** An explicit selection — the `--skills`
   flag or the guided menu's prompt — always wins; without one, the
   selection saved under the harness root applies; with neither, the
-  legacy default selects all ten, byte-identical to a
-  pre-selection install — so a machine installed before selection
-  existed keeps every starter skill in the catalog. A selection
-  state that exists but cannot be read or validated refuses the run,
-  even under `--dry-run` — including one saved by an older kit that
-  names a starter skill since retired from the catalog.
+  legacy default selects the whole current catalog. A saved
+  selection never gains a skill the catalog added after it was
+  recorded: a machine that saved its choice before `project-init`
+  existed keeps that choice unchanged, and adding the new skill
+  takes an explicit rerun with a `--skills` value naming it. A
+  selection state that exists but cannot be read or validated
+  refuses the run, even under `--dry-run` — including one saved by
+  an older kit that names a starter skill since retired from the
+  catalog.
 - **`--skills`: `none` | `all` | ids.** `none` installs context-task
   alone; `all` installs every starter skill; anything else is a
   comma-separated list of exact starter skill ids, whitespace

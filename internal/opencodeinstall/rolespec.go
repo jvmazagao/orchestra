@@ -8,10 +8,10 @@
 //   - The kit is re-validated (agentkit/internal/kit) before anything else.
 //   - The installer composes a FIXED mapping: seven roles (maestro,
 //     ranger, designer, builder, researcher, scout, validator) and
-//     ten starter skills
+//     eleven starter skills
 //     (context-task, commit-pr,
 //     react, python, go, web-research, docs-research, papers-research,
-//     project-docs, no-ai-slop). A role that grants a skill outside
+//     project-docs, project-init, no-ai-slop). A role that grants a skill outside
 //     its mapped set fails the install instead of silently dropping
 //     or granting it. commit-pr, the
 //     task-scoped Git and pull-request workflow skill, is granted to
@@ -90,6 +90,7 @@ const (
 	SkillDocsResearch   = "docs-research"
 	SkillPapersResearch = "papers-research"
 	SkillProjectDocs    = "project-docs"
+	SkillProjectInit    = "project-init"
 	SkillNoAISlop       = "no-ai-slop"
 )
 
@@ -118,7 +119,7 @@ var fixedRoles = []roleSpec{
 	{id: RoleValidator, mode: ModeSubagent},
 }
 
-var starterSkills = []string{SkillContextTask, SkillCommitPR, SkillReact, SkillPython, SkillGo, SkillWebResearch, SkillDocsResearch, SkillPapersResearch, SkillProjectDocs, SkillNoAISlop}
+var starterSkills = []string{SkillContextTask, SkillCommitPR, SkillReact, SkillPython, SkillGo, SkillWebResearch, SkillDocsResearch, SkillPapersResearch, SkillProjectDocs, SkillProjectInit, SkillNoAISlop}
 
 // The frozen legacy researcher snapshot. The kit's researcher role changed
 // semantics: it used to be a maestro-spawned subagent — composed from the

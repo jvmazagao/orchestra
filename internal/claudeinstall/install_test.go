@@ -3227,6 +3227,142 @@ func TestProjectDocsCopiedWithoutAnyGrant(t *testing.T) {
 	}
 }
 
+func TestProjectInitCopiedWithoutAnyGrantOrPreload(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+
+	res, err := runInstall(t, kit, global, false, nil)
+	if err != nil {
+		t.Fatalf("install: %v", describeInstallErr(err))
+	}
+	if !res.Plan.Complete() {
+		t.Errorf("a clean install should plan Complete:\n%s", res.Plan.Describe())
+	}
+
+	var skillPlan *SkillPlan
+	for _, s := range res.Plan.Skills {
+		if s.ID == SkillProjectInit {
+			skillPlan = s
+		}
+	}
+	if skillPlan == nil {
+		ids := make([]string, 0, len(res.Plan.Skills))
+		for _, s := range res.Plan.Skills {
+			ids = append(ids, s.ID)
+		}
+		t.Fatalf("plan skills = %v, want a %s row", ids, SkillProjectInit)
+	}
+	if skillPlan.Action != itemCreate {
+		t.Errorf("project-init = %d, want itemCreate on a fresh install", skillPlan.Action)
+	}
+	if skillPlan.Target != filepath.Join(global, "skills", SkillProjectInit) {
+		t.Errorf("project-init target = %q, want %q", skillPlan.Target, filepath.Join(global, "skills", SkillProjectInit))
+	}
+
+	data, err := os.ReadFile(filepath.Join(global, "skills", SkillProjectInit, "SKILL.md"))
+	if err != nil {
+		t.Fatalf("project-init not copied: %v", err)
+	}
+	if !strings.Contains(string(data), "MARKER-SKILL-"+SkillProjectInit) {
+		t.Errorf("project-init copied content mismatch:\n%s", data)
+	}
+
+	for _, spec := range fixedRoles {
+		if contains(spec.allowedRoleSkills, SkillProjectInit) {
+			t.Errorf("fixed role %s allows project-init in its frontmatter", spec.id)
+		}
+		if contains(spec.preloadSkills, SkillProjectInit) {
+			t.Errorf("fixed role %s preloads project-init", spec.id)
+		}
+	}
+	for _, a := range res.Plan.Agents {
+		if contains(a.PreloadSkills, SkillProjectInit) {
+			t.Errorf("plan agent %s preloads project-init", a.ID)
+		}
+		agent, aerr := os.ReadFile(filepath.Join(global, "agents", a.ID+".md"))
+		if aerr != nil {
+			t.Fatalf("agent %s: %v", a.ID, aerr)
+		}
+		if strings.Contains(string(agent), SkillProjectInit) {
+			t.Errorf("agent %s carries a preload or skill reference for project-init:\n%s", a.ID, agent)
+		}
+	}
+
+	kit2 := writeKitFixture(t, t.TempDir(), map[string][]string{
+		RoleMaestro: {SkillContextTask, SkillProjectInit},
+	})
+	_, err = runInstall(t, kit2, t.TempDir(), false, nil)
+	if err == nil {
+		t.Fatal("maestro referencing project-init: want refusal")
+	}
+	refused, ok := err.(*RefusedError)
+	if !ok {
+		t.Fatalf("maestro referencing project-init: want refusal, got %s", describeInstallErr(err))
+	}
+	if !hasString(refused.Reasons, `role grants skill "project-init"`) || !hasString(refused.Reasons, RoleMaestro) {
+		t.Errorf("refusal does not identify the project-init reference: %v", refused.Reasons)
+	}
+}
+
+func TestProjectInitSelectsIndependentlyOfProjectDocs(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+
+	initOnly, err := skillselection.FromIDs([]string{SkillProjectInit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	global := t.TempDir()
+	res, err := runInstall(t, kit, global, false, nil, &initOnly)
+	if err != nil {
+		t.Fatalf("project-init-only selection: %v", describeInstallErr(err))
+	}
+	if _, err := os.Stat(filepath.Join(global, "skills", SkillProjectInit, "SKILL.md")); err != nil {
+		t.Errorf("project-init not copied under its own selection: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(global, "skills", SkillProjectDocs, "SKILL.md")); !os.IsNotExist(err) {
+		t.Errorf("project-docs was copied without being selected (err=%v)", err)
+	}
+	for _, s := range res.Plan.Skills {
+		if s.ID == SkillProjectDocs && s.Action != itemSkip {
+			t.Errorf("unselected project-docs action = %d, want itemSkip", s.Action)
+		}
+	}
+
+	docsOnly, err := skillselection.FromIDs([]string{SkillProjectDocs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	global2 := t.TempDir()
+	res2, err := runInstall(t, kit, global2, false, nil, &docsOnly)
+	if err != nil {
+		t.Fatalf("project-docs-only selection: %v", describeInstallErr(err))
+	}
+	if _, err := os.Stat(filepath.Join(global2, "skills", SkillProjectDocs, "SKILL.md")); err != nil {
+		t.Errorf("project-docs not copied under its own selection: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(global2, "skills", SkillProjectInit, "SKILL.md")); !os.IsNotExist(err) {
+		t.Errorf("project-init was copied without being selected (err=%v)", err)
+	}
+	for _, s := range res2.Plan.Skills {
+		if s.ID == SkillProjectInit && s.Action != itemSkip {
+			t.Errorf("unselected project-init action = %d, want itemSkip", s.Action)
+		}
+	}
+
+	stateDerived, err := runInstall(t, kit, global2, false, nil)
+	if err != nil {
+		t.Fatalf("state-derived rerun: %v", describeInstallErr(err))
+	}
+	for _, s := range stateDerived.Plan.Skills {
+		if s.ID == SkillProjectInit && s.Action != itemSkip {
+			t.Errorf("the state-derived rerun auto-selected project-init: action = %d", s.Action)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(global2, "skills", SkillProjectInit, "SKILL.md")); !os.IsNotExist(err) {
+		t.Errorf("the state-derived rerun copied project-init without a selection (err=%v)", err)
+	}
+}
+
 // TestNoAISlopCopiedWithoutAnyPreload pins the upstream writing skill's
 // contract: the upstream no-ai-slop writing skill is copied into the
 // user-level skills directory and included in the plan like any starter

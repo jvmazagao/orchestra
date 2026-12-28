@@ -27,10 +27,11 @@ commands yourself.
   about overrides (see below).
 - **A fixed mapping, not a generator.** The installer composes exactly
   seven kit roles into seven OpenCode agents, and copies the selected
-  starter skills from the fixed ten-skill catalog (`context-task`,
+  starter skills from the fixed eleven-skill catalog (`context-task`,
   `commit-pr`, `react`, `python`, `go`, `web-research`, `docs-research`,
-  `papers-research`, `project-docs`, `no-ai-slop`). It does not expose
-  a flag to rename an agent or add extra skills; the one selection
+  `papers-research`, `project-docs`, `project-init`, `no-ai-slop`).
+  It does not expose a flag to rename an agent or add extra skills;
+  the one selection
   surface — the `--skills` flag and the guided menu's prompt — is
   [cli/features/install.md](cli/features/install.md). `commit-pr`,
   the kit-authored task-scoped Git and pull-request
@@ -45,9 +46,12 @@ commands yourself.
   granting nothing: each Git/PR shell call runs under the run's
   effective rules, and validation stays the user's (see below and
   [commit-pr-runbook.md](commit-pr-runbook.md)).
-  `project-docs` is user-supplied and grants nothing: no fixed
-  role lists it, it is never preloaded, and the user opts in by
-  invoking it by name. `no-ai-slop` is an upstream
+  `project-docs` is user-supplied and `project-init`, the
+  target-repository setup skill, is kit-authored; neither grants
+  anything: no fixed role lists either, neither is ever preloaded,
+  and the user opts in by invoking either by name in a session —
+  an invocation that works only where that session's rules
+  actually permit it. `no-ai-slop` is an upstream
   writing skill granted to the builder alone — a permission in the
   builder's skill allowlist for the writing tasks a task spec names,
   never an automatic invocation; see below.
@@ -98,7 +102,7 @@ commands yourself.
   other than the file this command manages, so the run refuses rather
   than rewriting a file OpenCode might not even use.
 
-## The seven agents and ten skills
+## The seven agents and eleven skills
 
 The role → agent mapping is fixed in `internal/opencodeinstall/rolespec.go`:
 
@@ -181,16 +185,17 @@ per call, and validation belongs to the user everywhere. The
 operator-facing runbook is
 [commit-pr-runbook.md](commit-pr-runbook.md).
 
-Agents are written to `<global root>/agents/<id>.md`. The ten
+Agents are written to `<global root>/agents/<id>.md`. The eleven
 starter skills (`context-task`, `commit-pr`, `react`,
 `python`, `go`, `web-research`, `docs-research`, `papers-research`,
-`project-docs`, `no-ai-slop`) are copied
+`project-docs`, `project-init`, `no-ai-slop`) are copied
 file-by-file from `skills/<id>/` in the kit into `<global
 root>/skills/<id>/`; symlinks inside a skill directory are refused
 rather than followed. A role that references a skill outside its
 fixed grant (for example, if `roles/ranger.md` grew a `skills:`
-entry, or if any role tried to reference `project-docs`) fails the
-install loudly instead of silently dropping or honoring it.
+entry, or if any role tried to reference `project-docs` or
+`project-init`) fails the install loudly instead of silently
+dropping or honoring it.
 
 `project-docs` is a user-supplied starter skill: an OKF
 documentation skill, copied for your own opt-in use. No fixed role
@@ -202,6 +207,21 @@ own text suggests running the project's evals and an OKF validator;
 under the operator rule that validation belongs to the user, those
 suggestions are superseded — no composed agent executes evals or
 validators; you run them yourself.
+
+`project-init` is the kit-authored target-repository setup skill,
+copied for the same opt-in use: it prepares a new or existing
+repository to work with the installed agents — confirming the
+root, the stack, and the harness; discovering the repository's
+own declared commands read-only; and writing the minimal local
+instructions only after a human checkpoint approves the exact
+file plan, create-vs-edit per file — preserving existing
+instruction files and never scaffolding an application, running
+checks, installing anything, or touching git. No fixed role
+grants it and it is never preloaded: copying it into the global
+root is distribution, not access — the generated allowlists do
+not auto-grant it, so invoking it by name works only where the
+session's own rules actually permit the invocation, and a kit
+role that references it fails the install loudly.
 
 `no-ai-slop` is an upstream writing skill,
 not authored with the kit (it ships its own `eval.md` and
@@ -231,11 +251,15 @@ form from a kit checkout: `go run ./cmd/agentsync install opencode
 
 `--skills` selects the starter skills explicitly (`all`, `none`, or a
 comma-separated list of ids) and is parsed before any saved selection
-is read. A selection saved by an older kit that names a starter skill
-retired from the catalog refuses the no-flag install and
-`models opencode` alike; the recovery is a rerun with an explicit
-choice — `--skills all`, for example — previewed first with
-`--dry-run`. The model prompts for new agents (below) are unchanged.
+is read. A saved selection never gains a skill the catalog later
+adds — a machine that saved its choice before `project-init`
+existed keeps that choice, and adding it takes a rerun with a
+`--skills` value naming it. With neither an explicit choice nor a
+saved selection, the default selects the whole current catalog. A
+selection saved by an older kit that names a starter skill retired
+from the catalog refuses the no-flag install and `models opencode`
+alike; the recovery is a rerun with an explicit choice — `--skills
+all`, for example — previewed first with `--dry-run`. The model prompts for new agents (below) are unchanged.
 The full selection contract is
 [cli/features/install.md](cli/features/install.md).
 
@@ -548,8 +572,8 @@ move the file aside yourself before installing.
 **If a starter skill directory already exists, it is preserved
 untouched.** The installer never reads, compares, or overwrites an
 existing skill's contents — only a missing starter skill is created,
-and the rule covers all ten starter skills, `project-docs` and
-`no-ai-slop` included. A skill directory the catalog no longer names —
+and the rule covers all eleven starter skills, `project-docs`,
+`project-init`, and `no-ai-slop` included. A skill directory the catalog no longer names —
 one left by an older kit — is likewise never read or removed by this
 command; the generated agents stop granting it, which narrows what
 this kit writes, not a runtime revocation of files already on disk.
