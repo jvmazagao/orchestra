@@ -29,7 +29,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show, type Acce
 const TITLE = "Orchestra"
 const PANEL_NAME = "orchestra.details"
 const SLASH_NAME = "orchestra"
-const AGENTS = ["maestro", "ranger", "designer", "builder", "scout", "researcher", "validator"]
+const AGENTS = ["maestro", "ranger", "designer", "builder", "scout", "researcher", "validator", "sentinel"]
 const FALLBACK_AGENT = "subagente"
 const ROOT_FALLBACK = "sessao"
 const ORDER = [...AGENTS, FALLBACK_AGENT]

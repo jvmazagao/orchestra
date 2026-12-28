@@ -349,7 +349,7 @@ maestro                         idle
 - **Raiz**: a PRIMEIRA linha de dados, plana (no sidebar, no mesmo
   nível de todo o resto). Rótulo exato **somente** se o agente da raiz
   for legível e estiver na lista fixa
-  (maestro/ranger/designer/builder/scout/researcher/validator); em
+  (maestro/ranger/designer/builder/scout/researcher/validator/sentinel); em
   todo outro caso o
   neutro `sessao`, sem palpites. `scout` entra na lista fixa como o novo
   filho de pesquisa disparado pelo maestro; `researcher` permanece na
@@ -357,7 +357,9 @@ maestro                         idle
   raiz iniciada como researcher continua tendo a raiz rotulada, e o
   grupo de família researcher simplesmente fica zerado nas sessões
   iniciadas pelo maestro; `validator` entra na lista fixa como o filho
-  de verificação pós-implementação disparado pelo maestro. O status da
+  de verificação pós-implementação disparado pelo maestro; `sentinel`
+  entra na lista fixa como o filho de revisão de segurança somente
+  leitura antes da PR disparado pelo maestro. O status da
   raiz fica no fim da
   linha, **à direita**; raiz `running` também anima (raiz `?` nunca).
 - **Um grupo por agente verificado** observado na família: **todos os
