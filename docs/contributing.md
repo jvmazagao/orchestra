@@ -534,12 +534,17 @@ The fourteen:
   conventions are reused only when that skill is actually
   granted/loaded for the session, else this skill stops to report
   the dependency or proposes an approved minimal role-only
-  fallback. It is granted to no role and never preloaded: like
-  project-docs, both installers copy it as an opt-in starter skill
-  the user invokes by name in a session — an invocation works only
-  where the session's effective rules actually permit it, and the
-  generated OpenCode allowlists do not auto-grant it — and a kit
-  role that references it fails both installs loudly.
+  fallback. Its grant story differs per host: under OpenCode the
+  maestro alone is granted it, and only when the skill selection
+  includes it — a permission in the generated maestro allowlist,
+  never preloaded, applied only on the user's request in a
+  session; under Claude Code it is distributed like project-docs,
+  with no grant and no preload for any role. On both hosts
+  nothing executes it automatically: the user invokes it by name
+  in a session, an invocation that works only where the
+  session's effective rules actually permit it, and a kit role
+  that references it in its frontmatter fails both installs
+  loudly.
 - **no-ai-slop** — an upstream writing skill, not authored with the
   kit; it edits drafts into sharper, more human prose or flags
   AI-slop patterns without rewriting, and it backs the builder alone,

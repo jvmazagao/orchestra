@@ -115,7 +115,7 @@ type roleSpec struct {
 }
 
 var fixedRoles = []roleSpec{
-	{id: RoleMaestro, mode: ModePrimary, grantedSkills: []string{SkillContextTask, SkillCommitPR}, allowedRoleSkills: []string{SkillContextTask, SkillCommitPR}},
+	{id: RoleMaestro, mode: ModePrimary, grantedSkills: []string{SkillContextTask, SkillCommitPR, SkillProjectInit}, allowedRoleSkills: []string{SkillContextTask, SkillCommitPR}},
 	{id: RoleRanger, mode: ModeSubagent},
 	{id: RoleDesigner, mode: ModeSubagent},
 	{id: RoleBuilder, mode: ModeSubagent, grantedSkills: []string{SkillReact, SkillPython, SkillGo, SkillNoAISlop, SkillSecurityAPI, SkillSecurityWeb, SkillSecurityMCP}, allowedRoleSkills: []string{SkillReact, SkillPython, SkillGo, SkillNoAISlop, SkillSecurityAPI, SkillSecurityWeb, SkillSecurityMCP}},
