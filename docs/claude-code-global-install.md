@@ -24,8 +24,8 @@ yourself.
   configuration; a project directory is only checked read-only, to
   warn about precedence (see below).
 - **A fixed mapping, not a generator.** The installer composes exactly
-  seven kit roles into seven Claude Code agents, and copies the
-  selected starter skills from the fixed ten-skill catalog
+  eight kit roles into eight Claude Code agents, and copies the
+  selected starter skills from the fixed thirteen-skill catalog
   (`context-task`, `commit-pr`, `react`, `python`, `go`,
   `web-research`, `docs-research`, `papers-research`, `project-docs`,
   `no-ai-slop`) — it does not expose a flag to rename an agent or add
@@ -54,14 +54,14 @@ yourself.
   granted skill's SKILL.md with `Read` — and the builder's generated
   boundaries bound that behaviorally, the writing skill only for the writing tasks the
   reconciled task spec names. (The OpenCode installer copies the
-  same ten skills the same way — there `commit-pr` is granted in
+  same thirteen skills the same way — there `commit-pr` is granted in
   maestro's skill allowlist,
   and `no-ai-slop` is granted
   in the builder's skill allowlist; see
   [Installing into OpenCode](opencode-global-install.md).)
 - **Best effort against existing state, hard on the kit.** The fixed
   mapping is a prerequisite, not a best-effort surface: an invalid kit,
-  or a kit that cannot compose the seven roles and ten starter skills
+  or a kit that cannot compose the eight roles and thirteen starter skills
   (a missing role, a missing starter skill, a symlinked skill source,
   a role granting a skill outside its mapped set), refuses the whole
   run before anything is written. Against EXISTING user-level state the
@@ -69,7 +69,7 @@ yourself.
   effort, do not fail"): a safe, cleanly identified collision is
   backed up and replaced; an unsafe or ambiguous one is skipped and
   left untouched with its reason reported per item. A run that wrote
-  and verified all seven agents and all ten skills reports
+  and verified all eight agents and all thirteen skills reports
   "install complete"; anything else reports **PARTIAL / INCOMPLETE**
   with the installed and skipped lists — and still exits 0, per that
   same user choice. Failures DURING the writes are not best-effort:
@@ -97,7 +97,7 @@ yourself.
   twice.
   An entry whose identity cannot be read safely (unreadable,
   malformed frontmatter, no usable `name`, or a symlink) skips EVERY
-  agent — which of the seven names such an entry defines is unknowable
+  agent — which of the eight names such an entry defines is unknowable
   without following or reading it, so no agent name is claimed while
   any identity is unknown — and a mapped name defined at multiple
   paths skips only that one agent. Skip messages quote no file
@@ -140,7 +140,7 @@ yourself.
   skip and leave untouched), scanning agent identities read-only,
   and emitting warnings.
 
-## The seven agents and ten skills
+## The eight agents and thirteen skills
 
 The role → agent mapping is fixed in `internal/claudeinstall/install.go`:
 
@@ -152,6 +152,7 @@ The role → agent mapping is fixed in `internal/claudeinstall/install.go`:
 | `roles/builder.md` | `builder` | `Read, Grep, Glob, Edit, Write, Bash` | none |
 | `roles/scout.md` | `scout` | `Read, Grep, Glob, WebFetch, WebSearch` | none |
 | `roles/validator.md` | `validator` | `Read, Grep, Glob, Bash` | none |
+| `roles/sentinel.md` | `sentinel` | `Read, Grep, Glob` | none |
 | `roles/researcher.md` | `researcher` | `Read, Grep, Glob, WebFetch, WebSearch, Write` | `web-research`, `docs-research`, `papers-research` |
 
 Per Claude Code's documented frontmatter semantics, the `tools` line
@@ -260,7 +261,7 @@ exactly five agents — maestro, scout, the researcher, the builder,
 and the validator (see
 "Validation belongs to the user" and the caveats below).
 
-Agents are written to `~/.claude/agents/<id>.md`. The ten
+Agents are written to `~/.claude/agents/<id>.md`. The thirteen
 starter skills (`context-task`, `commit-pr`, `react`,
 `python`, `go`, `web-research`, `docs-research`, `papers-research`,
 `project-docs`, `no-ai-slop`) are
@@ -607,7 +608,7 @@ surfaced as warnings where they can be detected cheaply:
   `.claude` itself is a real directory: a symlinked or non-directory
   `.claude` is never resolved, nothing behind it is read, and one
   warning says exactly that. Running the install from inside
-  a project that defines one of the seven names anywhere in that tree
+  a project that defines one of the eight names anywhere in that tree
   warns about it; an entry that cannot be scanned safely is warned
   about as undetectable rather than guessed past.
 - **Project settings.** A project's `.claude/settings.json` (and
@@ -701,7 +702,7 @@ whole plan is clean.
 
 - An existing `~/.claude/agents/<id>.md`, or an existing definition
   **anywhere** under `~/.claude/agents` whose frontmatter `name`
-  equals one of the seven IDs (nested, or under a completely different
+  equals one of the eight IDs (nested, or under a completely different
   filename) — when the file is a regular, readable, cleanly identified
   one. It is renamed in place to a unique sibling
   (`<original>.agentsync.backup.<stamp>.<n>`, a name that never ends
@@ -741,7 +742,7 @@ whole plan is clean.
 - Any `.md` entry under `~/.claude/agents` whose identity cannot be
   read safely — unreadable, malformed frontmatter, no usable `name`,
   or a symlink (file or directory). This skips EVERY agent, because
-  which of the seven names such an entry defines is unknowable; skills
+  which of the eight names such an entry defines is unknowable; skills
   may still install. Non-agent files are ignored.
 - A mapped name defined at multiple paths: knowable but ambiguous, so
   only that agent is skipped.

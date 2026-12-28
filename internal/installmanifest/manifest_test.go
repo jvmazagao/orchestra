@@ -286,8 +286,8 @@ func TestFixedAgentIDsAndHelpersAgree(t *testing.T) {
 			t.Errorf("the fixed ID's relative path %q fails the path validation", rel)
 		}
 	}
-	if len(FixedAgentIDs) != 7 {
-		t.Errorf("the kit writes seven fixed roles, got %d", len(FixedAgentIDs))
+	if len(FixedAgentIDs) != 8 {
+		t.Errorf("the kit writes eight fixed roles, got %d", len(FixedAgentIDs))
 	}
 }
 

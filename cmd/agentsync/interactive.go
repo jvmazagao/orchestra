@@ -359,7 +359,7 @@ func selectInstallModels(ui *terminalui.UI, ids []string, current map[string]str
 func selectModelChanges(ui *terminalui.UI, ids []string, current map[string]string) (map[string]string, error) {
 	for _, id := range ids {
 		if current[id] == "" {
-			return nil, fmt.Errorf("agent %s has no installed model to keep — the models flow needs all seven agents installed; run an install first", id)
+			return nil, fmt.Errorf("agent %s has no installed model to keep — the models flow needs all eight agents installed; run an install first", id)
 		}
 	}
 	chosen, err := ui.SelectAgents("Which agents' models change? (unchanged agents keep their current models)", ids)

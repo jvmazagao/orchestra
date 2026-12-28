@@ -18,7 +18,7 @@ tags: [orchestra, cli, install, opencode, claude-code]
 
 Copies the kit's fixed roles (7: maestro, ranger, designer, builder,
 researcher, scout, validator) and the selected starter skills
-(ten in the catalog) into one harness's user-global
+(thirteen in the catalog) into one harness's user-global
 configuration. `--global` is required and is
 the only scope — only user-global configuration is written; project
 definitions may be inspected read-only for override warnings but are
@@ -31,7 +31,7 @@ Both commands share the kit resolver and exit-code conventions
 
 ## Starter-skill selection
 
-Both commands compose the same fixed catalog of ten starter
+Both commands compose the same fixed catalog of thirteen starter
 skills and resolve one selection the same way: the mandatory
 **context-task**, always installed and never a choice, plus five
 selectable groups — **Workflow**
@@ -44,7 +44,7 @@ group: all three or none), **Docs** (project-docs), and **Writing**
 - **Resolution, fail-closed.** An explicit selection — the `--skills`
   flag or the guided menu's prompt — always wins; without one, the
   selection saved under the harness root applies; with neither, the
-  legacy default selects all ten, byte-identical to a
+  legacy default selects all thirteen, byte-identical to a
   pre-selection install — so a machine installed before selection
   existed keeps every starter skill in the catalog. A selection
   state that exists but cannot be read or validated refuses the run,
@@ -245,7 +245,7 @@ roles **refuses the run** — an unknown manifest is never
 overwritten. OpenCode records every agent the run writes and, when
 the entire plan is byte-identical no-ops, seeds a record for every
 agent (the files are proven to be this kit's composition);
-`models opencode` re-records all seven with their final bytes;
+`models opencode` re-records all eight with their final bytes;
 Claude records only the agents actually written, preserving prior
 records verbatim
 ([`internal/opencodeinstall/install.go`](../../../internal/opencodeinstall/install.go):1612,

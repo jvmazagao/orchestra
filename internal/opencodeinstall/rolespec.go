@@ -6,9 +6,9 @@
 // Safety model, in order:
 //
 //   - The kit is re-validated (agentkit/internal/kit) before anything else.
-//   - The installer composes a FIXED mapping: seven roles (maestro,
+//   - The installer composes a FIXED mapping: eight roles (maestro,
 //     ranger, designer, builder, researcher, scout, validator) and
-//     ten starter skills
+//     thirteen starter skills
 //     (context-task, commit-pr,
 //     react, python, go, web-research, docs-research, papers-research,
 //     project-docs, no-ai-slop). A role that grants a skill outside
@@ -28,7 +28,7 @@
 //     no-ai-slop is ever preloaded.
 //   - Every conflict with existing global state is detected during planning
 //     and reported together; nothing is written unless the whole plan is
-//     clean. Each of the seven existing global V2 agent files
+//     clean. Each of the eight existing global V2 agent files
 //     (agents/<id>.md) is assessed against the freshly composed content:
 //     a byte-identical file is a true no-op left untouched, a DIFFERENT
 //     regular file is backed up first and then replaced, and a symbolic
@@ -78,6 +78,7 @@ const (
 	RoleResearcher = "researcher"
 	RoleScout      = "scout"
 	RoleValidator  = "validator"
+	RoleSentinel   = "sentinel"
 )
 
 const (
@@ -91,6 +92,9 @@ const (
 	SkillPapersResearch = "papers-research"
 	SkillProjectDocs    = "project-docs"
 	SkillNoAISlop       = "no-ai-slop"
+	SkillSecurityAPI    = "security-api"
+	SkillSecurityWeb    = "security-web"
+	SkillSecurityMCP    = "security-mcp"
 )
 
 const (
@@ -112,13 +116,14 @@ var fixedRoles = []roleSpec{
 	{id: RoleMaestro, mode: ModePrimary, grantedSkills: []string{SkillContextTask, SkillCommitPR}, allowedRoleSkills: []string{SkillContextTask, SkillCommitPR}},
 	{id: RoleRanger, mode: ModeSubagent},
 	{id: RoleDesigner, mode: ModeSubagent},
-	{id: RoleBuilder, mode: ModeSubagent, grantedSkills: []string{SkillReact, SkillPython, SkillGo, SkillNoAISlop}, allowedRoleSkills: []string{SkillReact, SkillPython, SkillGo, SkillNoAISlop}},
+	{id: RoleBuilder, mode: ModeSubagent, grantedSkills: []string{SkillReact, SkillPython, SkillGo, SkillNoAISlop, SkillSecurityAPI, SkillSecurityWeb, SkillSecurityMCP}, allowedRoleSkills: []string{SkillReact, SkillPython, SkillGo, SkillNoAISlop, SkillSecurityAPI, SkillSecurityWeb, SkillSecurityMCP}},
 	{id: RoleResearcher, mode: ModePrimary, grantedSkills: []string{SkillWebResearch, SkillDocsResearch, SkillPapersResearch}, allowedRoleSkills: []string{SkillWebResearch, SkillDocsResearch, SkillPapersResearch}},
 	{id: RoleScout, mode: ModeSubagent},
 	{id: RoleValidator, mode: ModeSubagent},
+	{id: RoleSentinel, mode: ModeSubagent, grantedSkills: []string{SkillSecurityAPI, SkillSecurityWeb, SkillSecurityMCP}},
 }
 
-var starterSkills = []string{SkillContextTask, SkillCommitPR, SkillReact, SkillPython, SkillGo, SkillWebResearch, SkillDocsResearch, SkillPapersResearch, SkillProjectDocs, SkillNoAISlop}
+var starterSkills = []string{SkillContextTask, SkillCommitPR, SkillReact, SkillPython, SkillGo, SkillWebResearch, SkillDocsResearch, SkillPapersResearch, SkillProjectDocs, SkillNoAISlop, SkillSecurityAPI, SkillSecurityWeb, SkillSecurityMCP}
 
 // The frozen legacy researcher snapshot. The kit's researcher role changed
 // semantics: it used to be a maestro-spawned subagent — composed from the
