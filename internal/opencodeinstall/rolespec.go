@@ -60,15 +60,13 @@
 package opencodeinstall
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"agentkit/internal/kit"
 )
 
 const (
@@ -257,14 +255,6 @@ func legacyResearcherMarkdown(model string) (string, error) {
 	return agentMarkdownRules(role, ModeSubagent, legacyResearcherRules(), model)
 }
 
-type roleFrontmatter struct {
-	Name         string   `yaml:"name"`
-	Description  string   `yaml:"description"`
-	ModelTier    string   `yaml:"model_tier"`
-	Capabilities []string `yaml:"capabilities"`
-	Skills       []string `yaml:"skills"`
-}
-
 type roleDoc struct {
 	Path string
 
@@ -296,22 +286,7 @@ func splitFrontmatter(content string) (front string, body string, err error) {
 	return "", "", errors.New("unterminated frontmatter: missing closing --- line")
 }
 
-func decodeStrict(data []byte, out any) error {
-	if len(bytes.TrimSpace(data)) == 0 {
-		return errors.New("empty YAML document")
-	}
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(out); err != nil {
-		if errors.Is(err, io.EOF) {
-			return errors.New("empty YAML document")
-		}
-		return err
-	}
-	return nil
-}
-
-func loadRole(root string, spec roleSpec) (*roleDoc, error) {
+func loadRole(root string, spec roleSpec, src kit.RoleMetadata) (*roleDoc, error) {
 	rel := "roles/" + spec.id + ".md"
 	data, err := os.ReadFile(filepath.Join(root, rel))
 	if err != nil {
@@ -320,21 +295,18 @@ func loadRole(root string, spec roleSpec) (*roleDoc, error) {
 		}
 		return nil, fmt.Errorf("%s: %w", rel, err)
 	}
-	front, body, err := splitFrontmatter(string(data))
+	doc, err := src.ProcessRole(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", rel, err)
 	}
-	var fm roleFrontmatter
-	if err := decodeStrict([]byte(front), &fm); err != nil {
-		return nil, fmt.Errorf("%s: invalid frontmatter YAML: %w", rel, err)
-	}
+	fm := doc.Frontmatter
 	if fm.Name != spec.id {
 		return nil, fmt.Errorf("%s: role name %q does not match the file name", rel, fm.Name)
 	}
 	if strings.TrimSpace(fm.Description) == "" {
 		return nil, fmt.Errorf("%s: description is required", rel)
 	}
-	if strings.TrimSpace(body) == "" {
+	if strings.TrimSpace(doc.Body) == "" {
 		return nil, fmt.Errorf("%s: role body is empty", rel)
 	}
 	for _, skill := range fm.Skills {
@@ -347,7 +319,7 @@ func loadRole(root string, spec roleSpec) (*roleDoc, error) {
 		ID:          spec.id,
 		Description: fm.Description,
 		Skills:      fm.Skills,
-		Body:        body,
+		Body:        doc.Body,
 	}, nil
 }
 

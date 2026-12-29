@@ -642,3 +642,42 @@ func TestModelsUpdateRefusesCorruptSelectionState(t *testing.T) {
 		t.Errorf("the refused update changed the tree: %v", after)
 	}
 }
+
+func TestModelsUpdateUsesInjectedMetadataSource(t *testing.T) {
+	kit := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	if _, err := runInstall(t, kit, global, false, nil); err != nil {
+		t.Fatalf("install: %v", describeInstallErr(err))
+	}
+
+	src := &countingMetadata{}
+	if _, err := RunModelsUpdate(UpdateOptions{
+		KitRoot:    kit,
+		GlobalRoot: global,
+		NewModels:  newModelsFor(),
+		Now:        fixedClock,
+		Metadata:   src,
+	}); err != nil {
+		t.Fatalf("models update with an injected metadata source: %v", describeInstallErr(err))
+	}
+	if src.roleCalls != 2*len(fixedRoles) {
+		t.Errorf("ProcessRole called %d times, want %d (validation plus per-role loading)", src.roleCalls, 2*len(fixedRoles))
+	}
+	if src.skillCalls != len(starterSkills) {
+		t.Errorf("ProcessSkill called %d times, want %d (validation)", src.skillCalls, len(starterSkills))
+	}
+
+	_, err := RunModelsUpdate(UpdateOptions{
+		KitRoot:    kit,
+		GlobalRoot: global,
+		NewModels:  newModelsFor(),
+		Now:        fixedClock,
+		Metadata:   &recordingMetadata{},
+	})
+	if err == nil {
+		t.Fatal("an update whose regenerated content comes from an injected source must refuse the installed file")
+	}
+	if got := describeInstallErr(err); !strings.Contains(got, "changed from the owned template") {
+		t.Errorf("refusal does not name the template drift: %s", got)
+	}
+}

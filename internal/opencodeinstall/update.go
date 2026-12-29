@@ -11,6 +11,7 @@ import (
 
 	"agentkit/internal/installmanifest"
 	"agentkit/internal/kit"
+	"agentkit/internal/metadata"
 	"agentkit/internal/skillselection"
 
 	"gopkg.in/yaml.v3"
@@ -26,6 +27,8 @@ type UpdateOptions struct {
 	DryRun bool
 
 	NewModels map[string]string
+
+	Metadata kit.Metadata
 
 	Now func() time.Time
 	// Hook, when non-nil, is invoked before each write stage with names
@@ -70,9 +73,12 @@ func RunModelsUpdate(opts UpdateOptions) (*UpdateResult, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.Metadata == nil {
+		opts.Metadata = metadata.YAMLProcessor{}
+	}
 	stamp := opts.Now().Format("20060102-150405")
 
-	if problems := kit.Validate(opts.KitRoot); len(problems) > 0 {
+	if problems := kit.ValidateWithMetadata(opts.KitRoot, opts.Metadata); len(problems) > 0 {
 		return nil, &KitInvalidError{Problems: problems}
 	}
 	refused := validateModelChoices(opts.NewModels)
@@ -93,7 +99,7 @@ func RunModelsUpdate(opts UpdateOptions) (*UpdateResult, error) {
 	var changes []plannedChange
 	updates := make([]*AgentModelUpdate, 0, len(fixedRoles))
 	for _, spec := range fixedRoles {
-		role, err := loadRole(opts.KitRoot, spec)
+		role, err := loadRole(opts.KitRoot, spec, opts.Metadata)
 		if err != nil {
 			refused = append(refused, err.Error())
 			continue

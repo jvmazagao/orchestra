@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"agentkit/internal/metadata"
 )
 
 const toolsBlock = `tools:
@@ -539,5 +541,67 @@ func TestValidateShippedKit(t *testing.T) {
 	repoRoot := filepath.Dir(filepath.Dir(filepath.Dir(thisFile)))
 	if errs := Validate(repoRoot); len(errs) != 0 {
 		t.Fatalf("shipped kit must stay valid:\n%s", joinErrors(errs))
+	}
+}
+
+type stubMetadata struct {
+	roleCalls  int
+	skillCalls int
+}
+
+func (s *stubMetadata) ProcessRole(data []byte) (metadata.RoleDocument, error) {
+	s.roleCalls++
+	return metadata.RoleDocument{Frontmatter: metadata.RoleFrontmatter{
+		Name:         "maestro",
+		Description:  "Injected role.",
+		ModelTier:    "turbo",
+		Capabilities: []string{"read"},
+	}}, nil
+}
+
+func (s *stubMetadata) ProcessSkill(data []byte) (metadata.SkillDocument, error) {
+	s.skillCalls++
+	return metadata.SkillDocument{Frontmatter: metadata.SkillFrontmatter{
+		Name:        "mismatch",
+		Description: "Injected skill.",
+	}}, nil
+}
+
+func TestValidateWithMetadataUsesInjectedSource(t *testing.T) {
+	files := buildFiles(baseKit(), map[string]string{
+		"skills/example/SKILL.md": validSkill,
+		"roles/maestro.md":        roleDoc("maestro", "Plans work and delegates.", "maestro", "[read, search, shell, web]", "[example]"),
+	}, nil)
+	src := &stubMetadata{}
+	errs := ValidateWithMetadata(writeKit(t, files), src)
+	got := joinErrors(errs)
+	for _, want := range []string{
+		`model_tier "turbo" is not one of: maestro, fast, strong`,
+		`skill name "mismatch" does not match its directory "example"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("expected an error containing %q, got:\n%s", want, got)
+		}
+	}
+	if src.roleCalls != 1 {
+		t.Fatalf("ProcessRole called %d times, want 1", src.roleCalls)
+	}
+	if src.skillCalls != 1 {
+		t.Fatalf("ProcessSkill called %d times, want 1", src.skillCalls)
+	}
+}
+
+func TestValidateDefaultsToYAMLSource(t *testing.T) {
+	files := buildFiles(baseKit(), map[string]string{
+		"roles/maestro.md": roleDoc("maestro", "Plans work.", "turbo", "[read]", "[]"),
+	}, nil)
+	root := writeKit(t, files)
+	defaultErrs := joinErrors(Validate(root))
+	if defaultErrs == "" {
+		t.Fatal("the fixture must be invalid")
+	}
+	yamlErrs := joinErrors(ValidateWithMetadata(root, metadata.YAMLProcessor{}))
+	if defaultErrs != yamlErrs {
+		t.Fatalf("Validate and ValidateWithMetadata with the YAML source disagree:\n%s\n%s", defaultErrs, yamlErrs)
 	}
 }

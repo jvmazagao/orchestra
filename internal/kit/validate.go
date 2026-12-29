@@ -7,9 +7,15 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"agentkit/internal/metadata"
 )
 
 func Validate(root string) []error {
+	return ValidateWithMetadata(root, metadata.YAMLProcessor{})
+}
+
+func ValidateWithMetadata(root string, src Metadata) []error {
 	var errs []error
 
 	syncCfg, syncErr := loadAgentSync(root)
@@ -19,13 +25,13 @@ func Validate(root string) []error {
 
 	errs = append(errs, checkBaseFile(root)...)
 
-	roles, roleErrs := loadRoles(root)
+	roles, roleErrs := loadRoles(root, src)
 	errs = append(errs, roleErrs...)
 	if len(roles) == 0 && len(roleErrs) == 0 {
 		errs = append(errs, errors.New("roles: no role files found; a kit must define at least one role"))
 	}
 
-	skills, skillErrs := loadSkills(root)
+	skills, skillErrs := loadSkills(root, src)
 	errs = append(errs, skillErrs...)
 	skillDirs := make(map[string]bool, len(skills))
 	for _, skill := range skills {
