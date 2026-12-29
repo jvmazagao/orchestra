@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"agentkit/internal/metadata"
 )
 
 const sampleTwoBlocks = "# Maestro\n" +
@@ -397,11 +399,11 @@ func realRoleBody(t *testing.T, name string) string {
 		t.Fatalf("reading roles/%s: %v", name, err)
 	}
 	normalized := strings.ReplaceAll(string(data), "\r\n", "\n")
-	_, body, err := splitFrontmatter(normalized)
+	doc, err := metadata.YAMLProcessor{}.ProcessRole([]byte(normalized))
 	if err != nil {
 		t.Fatalf("roles/%s: %v", name, err)
 	}
-	return body
+	return doc.Body
 }
 
 // markerStrippedFullSelection removes exactly what the full selection

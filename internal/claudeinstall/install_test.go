@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"agentkit/internal/installmanifest"
+	"agentkit/internal/metadata"
 	"agentkit/internal/skillselection"
 )
 
@@ -4228,4 +4229,83 @@ func agentFrontOf(t *testing.T, global, id string) string {
 		t.Fatalf("agent %s: %v", id, err)
 	}
 	return front
+}
+
+type recordingMetadata struct {
+	metadata.YAMLProcessor
+	roleCalls  int
+	skillCalls int
+}
+
+func (r *recordingMetadata) ProcessRole(data []byte) (metadata.RoleDocument, error) {
+	r.roleCalls++
+	doc, err := r.YAMLProcessor.ProcessRole(data)
+	if err != nil {
+		return metadata.RoleDocument{}, err
+	}
+	doc.Frontmatter.Description = "INJECTED-ROLE-DESC"
+	doc.Body += "INJECTED-ROLE-BODY-MARKER\n"
+	return doc, nil
+}
+
+func (r *recordingMetadata) ProcessSkill(data []byte) (metadata.SkillDocument, error) {
+	r.skillCalls++
+	return r.YAMLProcessor.ProcessSkill(data)
+}
+
+type failingSkillMetadata struct {
+	metadata.YAMLProcessor
+}
+
+func (failingSkillMetadata) ProcessSkill(data []byte) (metadata.SkillDocument, error) {
+	return metadata.SkillDocument{}, fmt.Errorf("injected skill metadata failure")
+}
+
+func TestRunUsesInjectedMetadataSource(t *testing.T) {
+	kitRoot := writeKitFixture(t, t.TempDir(), nil)
+	global := t.TempDir()
+	src := &recordingMetadata{}
+	if _, err := Run(Options{
+		KitRoot:    kitRoot,
+		GlobalRoot: global,
+		Now:        func() time.Time { return fixtureNow },
+		Metadata:   src,
+	}); err != nil {
+		t.Fatalf("install with an injected metadata source: %v", describeInstallErr(err))
+	}
+	if src.roleCalls != 2*len(fixedRoles) {
+		t.Errorf("ProcessRole called %d times, want %d (validation plus per-role loading)", src.roleCalls, 2*len(fixedRoles))
+	}
+	if src.skillCalls != len(starterSkills) {
+		t.Errorf("ProcessSkill called %d times, want %d (validation)", src.skillCalls, len(starterSkills))
+	}
+	maestro, err := os.ReadFile(filepath.Join(global, "agents", RoleMaestro+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(maestro), "INJECTED-ROLE-BODY-MARKER") {
+		t.Error("the composed agent did not carry the injected role body")
+	}
+	if !strings.Contains(string(maestro), "INJECTED-ROLE-DESC") {
+		t.Error("the composed agent did not carry the injected role description")
+	}
+}
+
+func TestRunValidationUsesInjectedMetadataSource(t *testing.T) {
+	kitRoot := writeKitFixture(t, t.TempDir(), nil)
+	_, err := Run(Options{
+		KitRoot:    kitRoot,
+		GlobalRoot: t.TempDir(),
+		Now:        func() time.Time { return fixtureNow },
+		Metadata:   failingSkillMetadata{},
+	})
+	if err == nil {
+		t.Fatal("an injected skill metadata failure must fail the install")
+	}
+	if _, ok := err.(*KitInvalidError); !ok {
+		t.Fatalf("error type = %T, want *KitInvalidError:\n%s", err, describeInstallErr(err))
+	}
+	if got := describeInstallErr(err); !strings.Contains(got, "injected skill metadata failure") {
+		t.Errorf("validation problems do not carry the injected failure: %s", got)
+	}
 }

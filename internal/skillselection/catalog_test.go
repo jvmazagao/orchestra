@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"agentkit/internal/metadata"
 )
 
 func writeSkillFile(t *testing.T, kitRoot, id, name, description string) string {
@@ -501,5 +503,89 @@ func TestResolveTogglesRejectsUnknownAndMandatoryValues(t *testing.T) {
 	_, err = ResolveToggles([]string{"react", "react"})
 	if err == nil {
 		t.Fatal("a repeated prompt value must be an error")
+	}
+}
+
+type stubSkillMetadata struct {
+	calls     int
+	first     []byte
+	transform func(doc metadata.SkillDocument) metadata.SkillDocument
+}
+
+func (s *stubSkillMetadata) ProcessSkill(data []byte) (metadata.SkillDocument, error) {
+	s.calls++
+	if s.first == nil {
+		s.first = data
+	}
+	doc, err := metadata.YAMLProcessor{}.ProcessSkill(data)
+	if err != nil {
+		return metadata.SkillDocument{}, err
+	}
+	if s.transform != nil {
+		doc = s.transform(doc)
+	}
+	return doc, nil
+}
+
+func TestLoadCatalogWithMetadataUsesInjectedSource(t *testing.T) {
+	dir := writeStubKit(t)
+	src := &stubSkillMetadata{transform: func(doc metadata.SkillDocument) metadata.SkillDocument {
+		doc.Frontmatter.Description = "Injected description."
+		return doc
+	}}
+	cat, err := LoadCatalogWithMetadata(dir, src)
+	if err != nil {
+		t.Fatalf("LoadCatalogWithMetadata: %v", err)
+	}
+	if src.calls != len(IDs) {
+		t.Fatalf("ProcessSkill called %d times, want %d", src.calls, len(IDs))
+	}
+	first, err := os.ReadFile(filepath.Join(dir, "skills", IDs[0], "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(src.first) != string(first) {
+		t.Fatalf("ProcessSkill received %q, want the skill file's own bytes", src.first)
+	}
+	for _, e := range cat.Entries() {
+		if e.Description != "Injected description." {
+			t.Fatalf("entry %s description = %q, want the injected description", e.ID, e.Description)
+		}
+	}
+
+	mismatch := &stubSkillMetadata{transform: func(doc metadata.SkillDocument) metadata.SkillDocument {
+		doc.Frontmatter.Name = "not-the-id"
+		return doc
+	}}
+	_, err = LoadCatalogWithMetadata(dir, mismatch)
+	if err == nil {
+		t.Fatal("an injected name mismatch must fail the catalog load")
+	}
+	if !strings.Contains(err.Error(), `name "not-the-id" does not match the skill directory`) {
+		t.Fatalf("error %q must name the injected mismatch", err.Error())
+	}
+}
+
+func TestLoadCatalogDefaultsToYAMLSource(t *testing.T) {
+	dir := writeStubKit(t)
+	def, err := LoadCatalog(dir)
+	if err != nil {
+		t.Fatalf("LoadCatalog: %v", err)
+	}
+	fromYAML, err := LoadCatalogWithMetadata(dir, metadata.YAMLProcessor{})
+	if err != nil {
+		t.Fatalf("LoadCatalogWithMetadata: %v", err)
+	}
+	defEntries := def.Entries()
+	yamlEntries := fromYAML.Entries()
+	if len(defEntries) != len(yamlEntries) {
+		t.Fatalf("catalog sizes differ: %d vs %d", len(defEntries), len(yamlEntries))
+	}
+	for i := range defEntries {
+		if defEntries[i].ID != yamlEntries[i].ID ||
+			defEntries[i].Name != yamlEntries[i].Name ||
+			defEntries[i].Description != yamlEntries[i].Description {
+			t.Fatalf("entry %d differs between the default and the YAML source: %+v vs %+v", i, defEntries[i], yamlEntries[i])
+		}
 	}
 }

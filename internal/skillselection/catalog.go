@@ -17,17 +17,13 @@
 package skillselection
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
-	"agentkit/internal/kit"
+	"agentkit/internal/metadata"
 )
 
 const Mandatory = "context-task"
@@ -224,11 +220,19 @@ func (c *Catalog) MandatoryEntry() Entry {
 	panic("skillselection: catalog has no mandatory entry")
 }
 
+type SkillMetadata interface {
+	ProcessSkill(data []byte) (metadata.SkillDocument, error)
+}
+
 func LoadCatalog(kitRoot string) (*Catalog, error) {
+	return LoadCatalogWithMetadata(kitRoot, metadata.YAMLProcessor{})
+}
+
+func LoadCatalogWithMetadata(kitRoot string, src SkillMetadata) (*Catalog, error) {
 	groups := groupOfIDs()
 	entries := make([]Entry, 0, len(IDs))
 	for _, id := range IDs {
-		fm, err := loadSkillFrontmatter(kitRoot, id)
+		fm, err := loadSkillFrontmatter(kitRoot, id, src)
 		if err != nil {
 			return nil, err
 		}
@@ -328,41 +332,7 @@ func groupByKey(key string) *Group {
 	return nil
 }
 
-func splitFrontmatter(content string) (front string, body string, err error) {
-	normalized := strings.ReplaceAll(content, "\r\n", "\n")
-	lines := strings.Split(normalized, "\n")
-	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
-		return "", "", errors.New("missing YAML frontmatter: file must start with a --- line")
-	}
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) != "---" {
-			continue
-		}
-		front = strings.Join(lines[1:i], "\n")
-		if strings.TrimSpace(front) == "" {
-			return "", "", errors.New("frontmatter block is empty")
-		}
-		return front, strings.Join(lines[i+1:], "\n"), nil
-	}
-	return "", "", errors.New("unterminated frontmatter: missing closing --- line")
-}
-
-func decodeStrict(data []byte, out any) error {
-	if len(bytes.TrimSpace(data)) == 0 {
-		return errors.New("empty YAML document")
-	}
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(out); err != nil {
-		if errors.Is(err, io.EOF) {
-			return errors.New("empty YAML document")
-		}
-		return err
-	}
-	return nil
-}
-
-func loadSkillFrontmatter(kitRoot, id string) (*kit.SkillFrontmatter, error) {
+func loadSkillFrontmatter(kitRoot, id string, src SkillMetadata) (*metadata.SkillFrontmatter, error) {
 	rel := "skills/" + id + "/SKILL.md"
 	p := filepath.Join(kitRoot, "skills", id, "SKILL.md")
 	info, err := os.Lstat(p)
@@ -382,13 +352,9 @@ func loadSkillFrontmatter(kitRoot, id string) (*kit.SkillFrontmatter, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", rel, err)
 	}
-	front, _, err := splitFrontmatter(string(data))
+	doc, err := src.ProcessSkill(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", rel, err)
 	}
-	var fm kit.SkillFrontmatter
-	if err := decodeStrict([]byte(front), &fm); err != nil {
-		return nil, fmt.Errorf("%s: invalid frontmatter YAML: %w", rel, err)
-	}
-	return &fm, nil
+	return &doc.Frontmatter, nil
 }

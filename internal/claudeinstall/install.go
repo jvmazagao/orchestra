@@ -236,6 +236,7 @@ import (
 
 	"agentkit/internal/installmanifest"
 	"agentkit/internal/kit"
+	"agentkit/internal/metadata"
 	"agentkit/internal/skillselection"
 
 	"gopkg.in/yaml.v3"
@@ -475,6 +476,8 @@ type Options struct {
 
 	Skills *skillselection.Selection
 
+	Metadata kit.Metadata
+
 	Now func() time.Time
 	// Hook, when non-nil, is invoked before each write stage with
 	// names "agent:<id>", "skill:<id>", "manifest:write",
@@ -567,9 +570,12 @@ func Run(opts Options) (*Result, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.Metadata == nil {
+		opts.Metadata = metadata.YAMLProcessor{}
+	}
 	stamp := opts.Now().Format("20060102-150405")
 
-	if problems := kit.Validate(opts.KitRoot); len(problems) > 0 {
+	if problems := kit.ValidateWithMetadata(opts.KitRoot, opts.Metadata); len(problems) > 0 {
 		return nil, &KitInvalidError{Problems: problems}
 	}
 
@@ -593,7 +599,7 @@ func Run(opts Options) (*Result, error) {
 	agents := make([]*AgentPlan, 0, len(fixedRoles))
 	composed := make([]composeSource, 0, len(fixedRoles))
 	for _, spec := range fixedRoles {
-		role, err := loadRole(opts.KitRoot, spec)
+		role, err := loadRole(opts.KitRoot, spec, opts.Metadata)
 		if err != nil {
 			refused = append(refused, err.Error())
 			continue
@@ -2212,14 +2218,6 @@ func (w *writer) writeSelectionFile(sw *selectionWrite) (*selectionState, error)
 	}
 }
 
-type roleFrontmatter struct {
-	Name         string   `yaml:"name"`
-	Description  string   `yaml:"description"`
-	ModelTier    string   `yaml:"model_tier"`
-	Capabilities []string `yaml:"capabilities"`
-	Skills       []string `yaml:"skills"`
-}
-
 type roleDoc struct {
 	Path string
 
@@ -2266,7 +2264,7 @@ func decodeStrict(data []byte, out any) error {
 	return nil
 }
 
-func loadRole(root string, spec roleSpec) (*roleDoc, error) {
+func loadRole(root string, spec roleSpec, src kit.RoleMetadata) (*roleDoc, error) {
 	rel := "roles/" + spec.id + ".md"
 	data, err := os.ReadFile(filepath.Join(root, rel))
 	if err != nil {
@@ -2275,21 +2273,18 @@ func loadRole(root string, spec roleSpec) (*roleDoc, error) {
 		}
 		return nil, fmt.Errorf("%s: %w", rel, err)
 	}
-	front, body, err := splitFrontmatter(string(data))
+	doc, err := src.ProcessRole(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", rel, err)
 	}
-	var fm roleFrontmatter
-	if err := decodeStrict([]byte(front), &fm); err != nil {
-		return nil, fmt.Errorf("%s: invalid frontmatter YAML: %w", rel, err)
-	}
+	fm := doc.Frontmatter
 	if fm.Name != spec.id {
 		return nil, fmt.Errorf("%s: role name %q does not match the file name", rel, fm.Name)
 	}
 	if strings.TrimSpace(fm.Description) == "" {
 		return nil, fmt.Errorf("%s: description is required", rel)
 	}
-	if strings.TrimSpace(body) == "" {
+	if strings.TrimSpace(doc.Body) == "" {
 		return nil, fmt.Errorf("%s: role body is empty", rel)
 	}
 	for _, skill := range fm.Skills {
@@ -2302,7 +2297,7 @@ func loadRole(root string, spec roleSpec) (*roleDoc, error) {
 		ID:          spec.id,
 		Description: fm.Description,
 		Skills:      fm.Skills,
-		Body:        body,
+		Body:        doc.Body,
 	}, nil
 }
 

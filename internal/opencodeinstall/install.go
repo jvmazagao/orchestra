@@ -12,6 +12,7 @@ import (
 
 	"agentkit/internal/installmanifest"
 	"agentkit/internal/kit"
+	"agentkit/internal/metadata"
 	"agentkit/internal/skillselection"
 )
 
@@ -115,6 +116,8 @@ type Options struct {
 
 	Skills *skillselection.Selection
 
+	Metadata kit.Metadata
+
 	Now func() time.Time
 	// Hook, when non-nil, is invoked before each write stage with names
 	// "agent:<id>", "skill:<id>", "config:backup", "config:write",
@@ -202,9 +205,12 @@ func Run(opts Options) (*Result, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.Metadata == nil {
+		opts.Metadata = metadata.YAMLProcessor{}
+	}
 	stamp := opts.Now().Format("20060102-150405")
 
-	if problems := kit.Validate(opts.KitRoot); len(problems) > 0 {
+	if problems := kit.ValidateWithMetadata(opts.KitRoot, opts.Metadata); len(problems) > 0 {
 		return nil, &KitInvalidError{Problems: problems}
 	}
 
@@ -223,7 +229,7 @@ func Run(opts Options) (*Result, error) {
 
 	agents := make([]*AgentPlan, 0, len(fixedRoles))
 	for _, spec := range fixedRoles {
-		role, err := loadRole(opts.KitRoot, spec)
+		role, err := loadRole(opts.KitRoot, spec, opts.Metadata)
 		if err != nil {
 			refused = append(refused, err.Error())
 			continue

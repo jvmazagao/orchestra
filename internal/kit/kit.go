@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 
+	"agentkit/internal/metadata"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -64,24 +66,21 @@ type TargetTier struct {
 	Model   string `yaml:"model"`
 }
 
-type RoleFrontmatter struct {
-	Name         string   `yaml:"name"`
-	Description  string   `yaml:"description"`
-	ModelTier    string   `yaml:"model_tier"`
-	Capabilities []string `yaml:"capabilities"`
-	Skills       []string `yaml:"skills"`
+type RoleFrontmatter = metadata.RoleFrontmatter
+
+type SkillFrontmatter = metadata.SkillFrontmatter
+
+type RoleMetadata interface {
+	ProcessRole(data []byte) (metadata.RoleDocument, error)
 }
 
-// SkillFrontmatter is the frontmatter schema of skills/*/SKILL.md, following
-// the Agent Skills standard fields: Name and Description are required;
-// License and Compatibility are optional strings, and Metadata is an
-// optional free-form mapping.
-type SkillFrontmatter struct {
-	Name          string         `yaml:"name"`
-	Description   string         `yaml:"description"`
-	License       *string        `yaml:"license"`
-	Compatibility *string        `yaml:"compatibility"`
-	Metadata      map[string]any `yaml:"metadata"`
+type SkillMetadata interface {
+	ProcessSkill(data []byte) (metadata.SkillDocument, error)
+}
+
+type Metadata interface {
+	RoleMetadata
+	SkillMetadata
 }
 
 type Hook struct {
@@ -120,25 +119,6 @@ func safeJoin(root, rel string) (string, error) {
 	return filepath.Join(root, filepath.FromSlash(clean)), nil
 }
 
-func splitFrontmatter(content string) (front string, body string, err error) {
-	normalized := strings.ReplaceAll(content, "\r\n", "\n")
-	lines := strings.Split(normalized, "\n")
-	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
-		return "", "", errors.New("missing YAML frontmatter: file must start with a --- line")
-	}
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) != "---" {
-			continue
-		}
-		front = strings.Join(lines[1:i], "\n")
-		if strings.TrimSpace(front) == "" {
-			return "", "", errors.New("frontmatter block is empty")
-		}
-		return front, strings.Join(lines[i+1:], "\n"), nil
-	}
-	return "", "", errors.New("unterminated frontmatter: missing closing --- line")
-}
-
 func decodeStrict(data []byte, out any) error {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return errors.New("empty YAML document")
@@ -152,22 +132,6 @@ func decodeStrict(data []byte, out any) error {
 		return err
 	}
 	return nil
-}
-
-func loadFrontmatter[T any](path string) (*T, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	front, _, err := splitFrontmatter(string(data))
-	if err != nil {
-		return nil, err
-	}
-	var out T
-	if err := decodeStrict([]byte(front), &out); err != nil {
-		return nil, fmt.Errorf("invalid frontmatter YAML: %w", err)
-	}
-	return &out, nil
 }
 
 func loadAgentSync(root string) (*AgentSync, error) {
@@ -185,7 +149,7 @@ func loadAgentSync(root string) (*AgentSync, error) {
 	return &cfg, nil
 }
 
-func loadRoles(root string) ([]*RoleFile, []error) {
+func loadRoles(root string, src RoleMetadata) ([]*RoleFile, []error) {
 	dir := filepath.Join(root, "roles")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -200,7 +164,12 @@ func loadRoles(root string) ([]*RoleFile, []error) {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".md" {
 			continue
 		}
-		fm, err := loadFrontmatter[RoleFrontmatter](filepath.Join(dir, entry.Name()))
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("roles/%s: %w", entry.Name(), err))
+			continue
+		}
+		doc, err := src.ProcessRole(data)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("roles/%s: %w", entry.Name(), err))
 			continue
@@ -208,13 +177,13 @@ func loadRoles(root string) ([]*RoleFile, []error) {
 		roles = append(roles, &RoleFile{
 			Path:        "roles/" + entry.Name(),
 			Stem:        strings.TrimSuffix(entry.Name(), ".md"),
-			Frontmatter: *fm,
+			Frontmatter: doc.Frontmatter,
 		})
 	}
 	return roles, errs
 }
 
-func loadSkills(root string) ([]*SkillFile, []error) {
+func loadSkills(root string, src SkillMetadata) ([]*SkillFile, []error) {
 	matches, err := filepath.Glob(filepath.Join(root, "skills", "*", "SKILL.md"))
 	if err != nil {
 		return nil, []error{fmt.Errorf("skills: %w", err)}
@@ -223,7 +192,12 @@ func loadSkills(root string) ([]*SkillFile, []error) {
 	var errs []error
 	for _, match := range matches {
 		dir := filepath.Base(filepath.Dir(match))
-		fm, err := loadFrontmatter[SkillFrontmatter](match)
+		data, err := os.ReadFile(match)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("skills/%s/SKILL.md: %w", dir, err))
+			continue
+		}
+		doc, err := src.ProcessSkill(data)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("skills/%s/SKILL.md: %w", dir, err))
 			continue
@@ -231,7 +205,7 @@ func loadSkills(root string) ([]*SkillFile, []error) {
 		skills = append(skills, &SkillFile{
 			Path:        "skills/" + dir + "/SKILL.md",
 			Dir:         dir,
-			Frontmatter: *fm,
+			Frontmatter: doc.Frontmatter,
 		})
 	}
 	return skills, errs
