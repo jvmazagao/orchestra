@@ -71,6 +71,7 @@ import (
 	"strings"
 
 	"agentkit/internal/claudeinstall"
+	"agentkit/internal/install"
 	"agentkit/internal/kit"
 	"agentkit/internal/opencodeinstall"
 	"agentkit/internal/orchestraupdate"
@@ -1125,70 +1126,18 @@ func claudeSetup(kitPath string) (kitRoot, globalRoot string, code int) {
 
 func claudeInstallCore(kitRoot, globalRoot string, dryRun, menu bool, sel *skillselection.Selection) int {
 	projectDir, _ := os.Getwd()
-	res, err := claudeinstall.Run(claudeinstall.Options{
+	runner := &installRunner{
+		installer: install.ClaudeInstaller{},
+		stdout:    os.Stdout,
+		stderr:    os.Stderr,
+	}
+	return runner.run(install.Request{
 		KitRoot:    kitRoot,
 		GlobalRoot: globalRoot,
 		ProjectDir: projectDir,
 		DryRun:     dryRun,
 		Skills:     sel,
-	})
-	if err != nil {
-		printClaudeError(err)
-		return 1
-	}
-
-	if res.DryRun {
-		if menu {
-			claudePreview(res.Plan)
-			printWarnings(res.Plan.Warnings)
-		} else {
-			fmt.Println(res.Plan.Describe())
-		}
-		fmt.Println("dry-run: nothing was written")
-		if !res.Plan.Complete() {
-			fmt.Println("a real run from this exact state would be PARTIAL / INCOMPLETE: the SKIPPED items above would be left untouched (best-effort policy, exit 0 — never reported as complete)")
-		}
-		return 0
-	}
-	printCounts(len(res.Written), len(res.Backups), globalRoot)
-	if !menu {
-		printWarnings(res.Plan.Warnings)
-		for _, a := range res.Plan.Agents {
-			if a.Skipped() {
-				fmt.Printf("SKIPPED agent %s: %s\n", a.ID, a.Reason)
-			}
-		}
-		for _, s := range res.Plan.Skills {
-			if s.Selected && s.Skipped() {
-				fmt.Printf("SKIPPED skill %s: %s\n", s.ID, s.Reason)
-			}
-		}
-	}
-	if res.Plan.Complete() {
-		fmt.Println("install complete: Claude Code user-level configuration now serves the kit")
-		fmt.Println("invoke explicitly, e.g.: claude --agent maestro (no default agent is configured; Claude Code documents no default_agent equivalent)")
-		return 0
-	}
-	fmt.Println("PARTIAL / INCOMPLETE: Claude Code user-level configuration does not yet serve the full kit")
-	var skippedAgents, skippedSkills []string
-	for _, a := range res.Plan.Agents {
-		if a.Skipped() {
-			skippedAgents = append(skippedAgents, a.ID)
-		}
-	}
-	for _, s := range res.Plan.Skills {
-		if s.Skipped() {
-			skippedSkills = append(skippedSkills, s.ID)
-		}
-	}
-	if len(skippedAgents) > 0 {
-		fmt.Printf("skipped agents (left untouched): %s\n", strings.Join(skippedAgents, ", "))
-	}
-	if len(skippedSkills) > 0 {
-		fmt.Printf("skipped skills (left untouched): %s\n", strings.Join(skippedSkills, ", "))
-	}
-	fmt.Println("exit 0 is this install's requested best-effort behavior, NOT completion: resolve the SKIPPED reasons above (they name the exact paths), then rerun")
-	return 0
+	}, menu)
 }
 
 func runModels(args []string) int {
@@ -1374,39 +1323,18 @@ func modelsOpencodeCore(kitRoot, globalRoot string, dryRun bool, models map[stri
 
 func installOpencodeCore(kitRoot, globalRoot string, dryRun, menu bool, models map[string]string, sel *skillselection.Selection) int {
 	projectDir, _ := os.Getwd()
-	res, err := opencodeinstall.Run(opencodeinstall.Options{
+	runner := &installRunner{
+		installer: install.OpenCodeInstaller{Models: models},
+		stdout:    os.Stdout,
+		stderr:    os.Stderr,
+	}
+	return runner.run(install.Request{
 		KitRoot:    kitRoot,
 		GlobalRoot: globalRoot,
 		ProjectDir: projectDir,
 		DryRun:     dryRun,
-		Models:     models,
 		Skills:     sel,
-	})
-	if err != nil {
-		printOpencodeError(err)
-		return 1
-	}
-
-	if res.DryRun {
-		if menu {
-			opencodePreview(res.Plan)
-			printWarnings(res.Plan.Warnings)
-		} else {
-			fmt.Println(res.Plan.Describe())
-		}
-		fmt.Println("dry-run: nothing was written")
-		return 0
-	}
-	backups := len(res.AgentBackupPaths)
-	if res.BackupPath != "" {
-		backups++
-	}
-	printCounts(len(res.Written)+len(res.Replaced), backups, globalRoot)
-	if !menu {
-		printWarnings(res.Plan.Warnings)
-	}
-	fmt.Println("install complete: OpenCode V2 global configuration now serves the kit")
-	return 0
+	}, menu)
 }
 
 func installModels(inspected *opencodeinstall.InstalledModels) (map[string]string, error) {
@@ -1524,23 +1452,6 @@ func printOpencodeError(err error) {
 		}
 	default:
 		fmt.Fprintf(os.Stderr, "orchestra opencode: %v\n", err)
-	}
-}
-
-func printClaudeError(err error) {
-	switch typed := err.(type) {
-	case *claudeinstall.KitInvalidError:
-		fmt.Fprintf(os.Stderr, "orchestra claude: %s\n", typed.Error())
-		for _, problem := range typed.Problems {
-			fmt.Fprintf(os.Stderr, "  - %v\n", problem)
-		}
-	case *claudeinstall.RefusedError:
-		fmt.Fprintf(os.Stderr, "orchestra claude: %s\n", typed.Error())
-		for _, reason := range typed.Reasons {
-			fmt.Fprintf(os.Stderr, "  - %s\n", reason)
-		}
-	default:
-		fmt.Fprintf(os.Stderr, "orchestra claude: %v\n", err)
 	}
 }
 
