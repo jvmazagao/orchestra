@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"agentkit/internal/install"
 	"agentkit/internal/opencodeinstall"
 	"agentkit/internal/orchestraupdate"
 	"agentkit/internal/skillselection"
@@ -153,8 +154,17 @@ func interactiveInstallClaude(ui *terminalui.UI) int {
 	if err != nil {
 		return menuAbort(err)
 	}
-	return planConfirmApply(uiConfirm(ui), func(dryRun bool) int {
-		return claudeInstallCore(kitRoot, globalRoot, dryRun, true, sel)
+	projectDir, _ := os.Getwd()
+	runner := &installRunner{
+		installer: install.ClaudeInstaller{},
+		stdout:    os.Stdout,
+		stderr:    os.Stderr,
+	}
+	return runner.confirmApply(uiConfirm(ui), install.Request{
+		KitRoot:    kitRoot,
+		GlobalRoot: globalRoot,
+		ProjectDir: projectDir,
+		Skills:     sel,
 	})
 }
 
@@ -177,8 +187,17 @@ func interactiveInstallOpencode(ui *terminalui.UI) int {
 		return menuAbort(err)
 	}
 	ui.Print(modelsReview(opencodeinstall.FixedRoleIDs(), inspected.Preserved, models))
-	return opencodeModelsFlow(uiConfirm(ui), models, func(dryRun bool, m map[string]string) int {
-		return installOpencodeCore(kitRoot, globalRoot, dryRun, true, m, sel)
+	projectDir, _ := os.Getwd()
+	runner := &installRunner{
+		installer: install.OpenCodeInstaller{Models: models},
+		stdout:    os.Stdout,
+		stderr:    os.Stderr,
+	}
+	return runner.confirmApply(uiConfirm(ui), install.Request{
+		KitRoot:    kitRoot,
+		GlobalRoot: globalRoot,
+		ProjectDir: projectDir,
+		Skills:     sel,
 	})
 }
 
